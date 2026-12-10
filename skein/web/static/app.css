@@ -1050,3 +1050,9 @@ button.group-label.project.shut .chev { transform: none; }
 .bubble details.att summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bubble details.att summary small { margin-left: auto; color: var(--muted); }
 .bubble details.att pre { margin: 0; padding: 8px 10px; border-top: 1px solid var(--line); max-height: 320px; overflow: auto; font: 12px/1.5 var(--font-mono); white-space: pre-wrap; }
+
+/* Updates (update.js): a pill in the status bar, and a note for copies that can't update themselves. */
+.sb-item.update-pill { color: var(--brand-text); font-weight: 500; cursor: pointer; }
+.sb-item.update-pill:disabled { cursor: default; }
+.sb-item.update-pill:not(:disabled):hover { color: var(--ink); }
+.update-card { position: fixed; z-index: 40; right: 12px; bottom: calc(var(--status-h) + env(safe-area-inset-bottom) + 10px); width: min(380px, calc(100vw - 24px)); display: grid; gap: 10px; padding: 14px 16px; background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-2); font-size: 13px; }

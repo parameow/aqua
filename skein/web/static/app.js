@@ -3148,6 +3148,7 @@
         ${sw("setThink", c.show_thinking, "Show its reasoning", isOllama ? "For models that think, such as Qwen 3. Kept above each reply." : "A summary of Claude's thinking, kept above each reply.")}
         ${sw("setWeb", c.web_tools && !isOllama, "Search and read the web", isOllama ? "Needs Claude. Local models can't search the web here." : "", isOllama)}
         ${sw("setNotify", notifyOn, "Notify me when a long reply finishes", "While this window is in the background")}
+        ${sw("setUpdates", c.update_check !== false, "Check for updates", "Once a day. When there's a new version, the status bar offers to install it.")}
       </section>
       <section class="setting"><label class="lbl" for="personalityField">Personality</label>
         <select class="field" id="personalityField">${(S.personalities || ["default"]).map((n) => `<option value="${esc(n)}"${c.personality === n ? " selected" : ""}>${esc(PERSONALITY[n] ? PERSONALITY[n][0] : n)}</option>`).join("")}</select>
@@ -3265,6 +3266,7 @@
     if (t.id === "setAsk") applySetting({ approvals: t.checked ? "ask" : "auto" }, t.checked ? `${BRAND.name} will ask before acting.` : `${BRAND.name} will act without asking. You can switch back any time.`);
     else if (t.id === "setLearn") applySetting({ learning_reviews: t.checked }, t.checked ? `${BRAND.name} will learn from your chats in the background.` : "Background learning is off.");
     else if (t.id === "setThink") applySetting({ show_thinking: t.checked }, t.checked ? "Its reasoning will show above each reply." : "Reasoning hidden.");
+    else if (t.id === "setUpdates") applySetting({ update_check: t.checked }, t.checked ? `${BRAND.name} will check for updates once a day.` : "Update checks are off.");
     else if (t.id === "setWeb") applySetting({ web_tools: t.checked }, t.checked ? "Web search on. It applies from your next new chat." : "Web search off. It applies from your next new chat.");
     else if (t.id === "setNotify") {
       let on = t.checked;
