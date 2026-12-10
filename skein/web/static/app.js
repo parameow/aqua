@@ -261,7 +261,7 @@
       </div>`;
     return `<section class="welcome${fresh ? " enter" : ""}">
       <header class="start-head">
-        <img src="logo.svg" alt="" width="28" height="28">
+        <img src="${logoSrc()}" alt="" width="28" height="28">
         <h2>${esc(BRAND.prompt || "What should we get done?")}</h2>
         ${BRAND.tagline ? `<p class="start-sub">${esc(BRAND.tagline)}</p>` : ""}
         ${facts}
@@ -540,7 +540,7 @@
               <button class="act${it.rating === 1 ? " on" : ""}" type="button" data-rate="1" data-msg="${it.msg}" aria-pressed="${it.rating === 1}" aria-label="Good answer">${icon("thumbUp")}</button>
               <button class="act${it.rating === -1 ? " on" : ""}" type="button" data-rate="-1" data-msg="${it.msg}" aria-pressed="${it.rating === -1}" aria-label="Bad answer">${icon("thumbDown")}</button></span>` : "";
         const actions = live || !it.text ? "" : `<div class="msg-actions"><button class="act" type="button" data-act="copy-msg" data-idx="${i}">${icon("copy")}<span>Copy</span></button>${canRetry ? `<button class="act" type="button" data-act="retry">${icon("retry")}<span>Retry</span></button>` : ""}${rate}</div>`;
-        add("m" + i, `<div class="msg-ai" data-idx="${i}"${live ? " data-live" : ""}><img src="logo.svg" alt=""><div class="msg-body">${thoughtHTML(it)}<div class="md${live && it.text ? " streaming" : ""}">${md(it.text || "")}</div>${actions}</div></div>`);
+        add("m" + i, `<div class="msg-ai" data-idx="${i}"${live ? " data-live" : ""}><img src="${logoSrc()}" alt=""><div class="msg-body">${thoughtHTML(it)}<div class="md${live && it.text ? " streaming" : ""}">${md(it.text || "")}</div>${actions}</div></div>`);
       } else if (it.kind === "notice") {
         add("n" + i, `<div class="notice">${esc(it.message)}</div>`);
       } else if (it.kind === "resolved") {
@@ -1962,6 +1962,12 @@
     document.querySelectorAll(".rail [data-panel]").forEach((b) => b.classList.toggle("active", b.dataset.panel === panel));
   }
 
+  // The steel accent has a steel logo (a custom logo stays as it is: the server sends it for both).
+  function logoSrc() { return document.documentElement.dataset.accent === "steel" ? "logo-steel.svg" : "logo.svg"; }
+  function syncLogo() {
+    const src = logoSrc();
+    document.querySelectorAll('img[src="logo.svg"], img[src="logo-steel.svg"]').forEach((img) => { if (img.getAttribute("src") !== src) img.src = src; });
+  }
   function getTheme() { return document.documentElement.dataset.theme || "system"; }
   function setTheme(t) {
     if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
@@ -1978,7 +1984,8 @@
     b.innerHTML = icon({ light: "sun", dark: "moon", system: "monitor" }[t]);
     b.title = `Theme: ${name}`;
     b.setAttribute("aria-label", `Theme: ${name}. Click to switch`);
-    const deep = getComputedStyle(document.documentElement).getPropertyValue("--deep").trim();
+    const css = getComputedStyle(document.documentElement);
+    const deep = css.getPropertyValue("--bar").trim() || css.getPropertyValue("--deep").trim();
     if (deep) $("themeColor").setAttribute("content", deep);
   }
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", showTheme);
@@ -2709,7 +2716,7 @@
   // -- settings --
   // Settings apply the moment they change, like the switches in the status bar. Nothing
   // waits on a Save button, so closing the panel never leaves a half-made change behind.
-  const ACCENTS = [["jade", "Jade", "#9fc7b8"], ["blue", "Blue", "#9cc3e8"], ["violet", "Violet", "#c3b1ee"], ["amber", "Amber", "#e9c27d"], ["rose", "Rose", "#eba9b8"], ["slate", "Slate", "#b7c0c9"]];
+  const ACCENTS = [["jade", "Jade", "#9fc7b8"], ["blue", "Blue", "#9cc3e8"], ["violet", "Violet", "#c3b1ee"], ["amber", "Amber", "#e9c27d"], ["rose", "Rose", "#eba9b8"], ["slate", "Slate", "#b7c0c9"], ["steel", "Steel", "#9fb4c7"]];
   const PERSONALITY = {
     default: ["Default", "Clear, helpful and to the point."],
     concise: ["Concise", "As few words as will do. No pleasantries."],
@@ -2721,9 +2728,15 @@
   };
   const TOOL_NOTES = { plan: "Checklists for long jobs, and questions when it needs a decision", shell: "Commands in the terminal, including ones that keep running", files: "Open, write and edit files", web: "Needs Claude", team: "Claude Code, Codex and others", recall: "Look back at earlier conversations" };
   function setLook(key, value) {
+    const root = document.documentElement.dataset;
     store.set(`skein-${key}`, value);
-    document.documentElement.dataset[key] = value;
-    if (value === "jade" || value === "normal") delete document.documentElement.dataset[key];
+    root[key] = value;
+    if (value === "jade" || value === "normal" || value === "plain") delete root[key];
+    // Silk comes with the steel accent, Plain with jade, unless you picked another colour.
+    if (key === "look" && value === "silk" && !root.accent) setLook("accent", "steel");
+    if (key === "look" && value === "plain" && root.accent === "steel") setLook("accent", "jade");
+    syncLogo();
+    showTheme();
     if (panel === "settings") renderPanel();
   }
   function settingsBody() {
@@ -2734,11 +2747,13 @@
     const models = modelsCache ? (isOllama ? modelsCache.ollama.models.map((m) => m.name) : modelsCache.claude.map((m) => m.name)) : (isOllama ? ["qwen3:8b", "qwen3:4b", "qwen3:14b"] : ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
     const seg = (name, value, opts) => opts.map(([v, title, sub, ic]) => `<button type="button" data-${name}="${v}" aria-pressed="${value === v}"><strong>${ic ? icon(ic) : ""}${esc(title)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</button>`).join("");
     const sw = (id, on, label, sub, disabled) => `<div class="row-switch${disabled ? " off" : ""}"><span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ""}</span><label class="switch"><input type="checkbox" id="${id}" ${on ? "checked" : ""}${disabled ? " disabled" : ""}><span class="track"></span><span class="sr">${esc(label)}</span></label></div>`;
-    const accent = store.get("skein-accent", "jade"), size = store.get("skein-size", "normal");
+    const accent = document.documentElement.dataset.accent || "jade", size = store.get("skein-size", "normal");
+    const look = document.documentElement.dataset.look === "silk" ? "silk" : "plain";
     const quick = Object.entries(c.quick_commands || {});
     const off = new Set(c.disabled_tools || []);
     return `<section class="setting"><span class="lbl">Appearance</span>
         <div class="seg compact" style="--n:3" role="group" aria-label="Theme">${seg("theme", theme, [["light", "Light", "", "sun"], ["dark", "Dark", "", "moon"], ["system", "System", "", "monitor"]])}</div>
+        <div class="seg compact" style="--n:2" role="group" aria-label="Background">${seg("look", look, [["silk", "Silk", "Frosted glass over silk"], ["plain", "Plain", "Flat and solid"]])}</div>
         <div class="swatches" role="group" aria-label="Accent colour">${ACCENTS.map(([k, label, col]) => `<button type="button" class="swatch" data-accent="${k}" aria-pressed="${accent === k}" title="${label}" style="--sw:${col}"><span class="sr">${label}</span></button>`).join("")}<span class="fine">Accent colour</span></div>
         <div class="seg compact" style="--n:4" role="group" aria-label="Text size">${seg("size", size, [["small", "Small"], ["normal", "Normal"], ["large", "Large"], ["larger", "Larger"]])}</div></section>
       <section class="setting"><span class="lbl">Brain</span>
@@ -2960,6 +2975,8 @@
     }
     const th = t.closest("button[data-theme]");
     if (th) { setTheme(th.dataset.theme); return; }
+    const lk = t.closest("button[data-look]");
+    if (lk) { setLook("look", lk.dataset.look); return; }
     const ac = t.closest("button[data-accent]");
     if (ac) { setLook("accent", ac.dataset.accent); return; }
     const sz = t.closest("button[data-size]");
@@ -3071,6 +3088,7 @@
   // Start
   // =====================================================================
   $("paletteKbd").textContent = `${MOD} K`;
+  syncLogo();
   showTheme();
   thread.classList.toggle("wrap-code", store.get("skein-wrap", false));
   $("newChatKbd").textContent = IS_MAC ? "⌥ N" : "Alt N";

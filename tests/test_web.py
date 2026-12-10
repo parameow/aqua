@@ -246,6 +246,45 @@ def test_brand_override(web):
     assert b"hotpink" in body
 
 
+def test_silk_look_files(web):
+    """The Silk backgrounds and the steel logo are served as pictures the page's CSP allows."""
+    client, _, _ = web
+    for name in ("silk-light.svg", "silk-dark.svg", "logo-steel.svg", "logo.svg"):
+        status, headers, body = client.call("GET", "/" + name, token=None)
+        assert status == 200, name
+        assert headers.get("Content-Type", "").startswith("image/svg+xml"), name
+        assert body.lstrip().startswith(b"<svg") and b"<script" not in body, name
+    _, _, page = client.call("GET", "/", token=None)
+    assert b'src="logo.svg"' in page  # app.js swaps in the steel one when that accent is on
+
+
+def test_silk_is_the_default_look_and_a_custom_brand_starts_plain(web):
+    """Skein's brand.css asks for Silk; a custom brand.css without --look keeps its own colours."""
+    client, app, _ = web
+    _, _, css = client.call("GET", "/brand.css", token=None)
+    assert b"--look: silk" in css
+    _, _, theme = client.call("GET", "/theme.js", token=None)
+    assert b"skein-look" in theme and b"steel" in theme and b'"--look"' in theme
+    _, _, app_css = client.call("GET", "/app.css", token=None)
+    assert b':root[data-look="silk"]' in app_css and b'url("silk-dark.svg")' in app_css
+    assert b':root[data-accent="steel"]' in app_css
+    brand = app.config.home / "brand"
+    brand.mkdir()
+    (brand / "brand.css").write_text(":root { --brand: hotpink; }")
+    _, _, css = client.call("GET", "/brand.css", token=None)
+    assert b"--look" not in css
+
+
+def test_a_custom_logo_also_stands_in_for_the_steel_one(web):
+    client, app, _ = web
+    brand = app.config.home / "brand"
+    brand.mkdir()
+    (brand / "logo.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"><!-- mine --></svg>')
+    for name in ("logo.svg", "logo-steel.svg"):
+        _, _, body = client.call("GET", "/" + name, token=None)
+        assert b"mine" in body, name
+
+
 def test_tab_icon_address_changes_with_the_icon(web):
     """Browsers keep tab icons after the file changes, so the page names it by its contents."""
     client, app, _ = web

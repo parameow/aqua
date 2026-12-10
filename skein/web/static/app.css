@@ -224,7 +224,7 @@ button.sb-item:hover, button.sb-item[aria-expanded="true"] { background: color-m
 .sb-dim { opacity: .72; }
 .sb-state { color: var(--deep-ink); font-variant-numeric: tabular-nums; }
 .statusbar[data-state="ask"] .sb-state, .statusbar[data-state="off"] .sb-state { color: var(--accent-text); }
-.sb-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); flex: none; }
+.sb-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ready, var(--good)); flex: none; }
 .statusbar[data-state="ask"] .sb-dot, .statusbar[data-state="off"] .sb-dot { background: var(--accent); }
 .statusbar[data-state="work"] .sb-dot { width: 10px; height: 10px; background: none; border: 1.5px solid color-mix(in oklab, var(--brand) 30%, transparent); border-top-color: var(--brand); }
 @media (prefers-reduced-motion: no-preference) { .statusbar[data-state="work"] .sb-dot { animation: spin .8s linear infinite; } }
@@ -845,6 +845,10 @@ details.adv[open] > summary { margin-bottom: 12px; }
   :root[data-accent="rose"]:not([data-theme="light"]) { --brand-text: #eba9b8; }
   :root[data-accent="slate"]:not([data-theme="light"]) { --brand-text: #b7c0c9; }
 }
+/* Steel: the accent that goes with the Silk look. */
+:root[data-accent="steel"] { --brand: #7f9bb5; --brand-text: #3f5f7c; --ready: var(--brand); }
+:root[data-accent="steel"][data-theme="dark"] { --brand: #9fb4c7; --brand-text: #b9cadb; }
+@media (prefers-color-scheme: dark) { :root[data-accent="steel"]:not([data-theme="light"]) { --brand: #9fb4c7; --brand-text: #b9cadb; } }
 /* Text size: the whole window scales, so spacing stays in proportion. */
 :root[data-size="small"] { zoom: .92; }
 :root[data-size="large"] { zoom: 1.1; }
@@ -910,3 +914,56 @@ details.adv[open] > summary { margin-bottom: 12px; }
 .approve.question .approve-head .ticon { color: var(--brand-text); }
 .helper.step .helper-head { flex-wrap: nowrap; align-items: flex-start; }
 .helper.step .helper-head .hn { flex: 1 1 0; min-width: 0; }
+
+/* ---- Silk: a frosted look over soft silk ribbons (Settings → Appearance → Background).
+   The ribbons are silk-light.svg and silk-dark.svg, blurred here to frost. The frame and cards
+   are tinted glass; floating things blur what's behind them. Plain is Skein's flat look. ---- */
+:root[data-look="silk"] {
+  --bg: #e6eaee; --raised: rgba(255,255,255,.58); --surface: rgba(255,255,255,.35); --surface-2: rgba(255,255,255,.5);
+  --line: rgba(40,60,80,.14); --ink: #1b2530; --muted: #55606c;
+  --deep: rgba(255,255,255,.42); --deep-2: rgba(255,255,255,.65); --deep-ink: #1b2530; --deep-muted: #55606c;
+  --rail: rgba(255,255,255,.5); --tabbar: rgba(255,255,255,.25); --user-bubble: rgba(255,255,255,.72);
+  --fill: rgba(255,255,255,.35); --fill-2: rgba(255,255,255,.5); --code-bg: rgba(255,255,255,.55);
+  --silk-img: url("silk-light.svg"); --silk-wash: rgba(255,255,255,.1); --silk-glow: rgba(255,255,255,.55); --silk-shade: rgba(30,50,70,.08);
+  --glass: rgba(236,240,244,.86); --bar: #c9d0d6;
+  color-scheme: light;
+}
+:root[data-look="silk"][data-theme="dark"] {
+  --bg: #11151a; --raised: rgba(24,29,36,.62); --surface: rgba(24,29,36,.35); --surface-2: rgba(24,29,36,.5);
+  --line: rgba(200,215,230,.12); --ink: #e6ebf0; --muted: #9aa5b0;
+  --deep: rgba(24,29,36,.55); --deep-2: rgba(40,48,58,.7); --deep-ink: #e6ebf0; --deep-muted: #9aa5b0;
+  --rail: rgba(24,29,36,.62); --tabbar: rgba(24,29,36,.35); --user-bubble: rgba(34,41,50,.75);
+  --fill: rgba(255,255,255,.04); --fill-2: rgba(255,255,255,.08); --code-bg: rgba(10,13,17,.45);
+  --silk-img: url("silk-dark.svg"); --silk-wash: rgba(8,10,14,.18); --silk-glow: rgba(255,255,255,.07); --silk-shade: rgba(0,0,0,.35);
+  --glass: rgba(20,25,31,.88); --bar: #0f1318;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-look="silk"]:not([data-theme="light"]) {
+    --bg: #11151a; --raised: rgba(24,29,36,.62); --surface: rgba(24,29,36,.35); --surface-2: rgba(24,29,36,.5);
+    --line: rgba(200,215,230,.12); --ink: #e6ebf0; --muted: #9aa5b0;
+    --deep: rgba(24,29,36,.55); --deep-2: rgba(40,48,58,.7); --deep-ink: #e6ebf0; --deep-muted: #9aa5b0;
+    --rail: rgba(24,29,36,.62); --tabbar: rgba(24,29,36,.35); --user-bubble: rgba(34,41,50,.75);
+    --fill: rgba(255,255,255,.04); --fill-2: rgba(255,255,255,.08); --code-bg: rgba(10,13,17,.45);
+    --silk-img: url("silk-dark.svg"); --silk-wash: rgba(8,10,14,.18); --silk-glow: rgba(255,255,255,.07); --silk-shade: rgba(0,0,0,.35);
+    --glass: rgba(20,25,31,.88); --bar: #0f1318;
+    color-scheme: dark;
+  }
+}
+[data-look="silk"] body { background: var(--bg); }
+[data-look="silk"] body::before { content: ""; position: fixed; inset: -60px; z-index: -1; pointer-events: none; background: var(--silk-img) center / cover no-repeat; filter: blur(7px) saturate(1.1); }
+[data-look="silk"] body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--silk-wash); }
+[data-look="silk"] .main { background: transparent; }
+[data-look="silk"] .tab.active { background: var(--raised); box-shadow: none; }
+[data-look="silk"] .dock::before { background: none; }
+[data-look="silk"] .kbd-hint, [data-look="silk"] .answer-form input { background: var(--raised); }
+/* The frame is frosted glass. */
+[data-look="silk"] :is(.side, .rail, .statusbar, .tabbar) { -webkit-backdrop-filter: blur(22px) saturate(1.15); backdrop-filter: blur(22px) saturate(1.15); }
+/* Panels, menus and dialogs sit over the chat, so they're nearly opaque glass. */
+[data-look="silk"] :is(.panel, .menu, .modal) { background: var(--glass); -webkit-backdrop-filter: blur(24px) saturate(1.1); backdrop-filter: blur(24px) saturate(1.1); }
+[data-look="silk"] :is(.composer-box, .banner, .jump) { -webkit-backdrop-filter: blur(16px) saturate(1.1); backdrop-filter: blur(16px) saturate(1.1); }
+/* Cards get a soft lift and a hairline of light. (No blur: the silk behind is already soft.) */
+[data-look="silk"] :is(.composer-box, .todo-card, .tool, .bubble, .approve, .helper) { box-shadow: 0 8px 30px var(--silk-shade), inset 0 0 0 1px var(--silk-glow); }
+@media (prefers-reduced-transparency: reduce) {
+  [data-look="silk"] :is(.side, .rail, .statusbar, .tabbar, .composer-box) { background: var(--glass); }
+}
