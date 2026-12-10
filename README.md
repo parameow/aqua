@@ -11,7 +11,7 @@ learns how to do things. Inspired by Nous Research's Hermes Agent; built on Clau
 Open PowerShell (press the Windows key, type `powershell`, press Enter), paste this line and press Enter:
 
 ```powershell
-irm https://raw.githubusercontent.com/parameow/aqua/claude/aqua-agent-v1/install.ps1 | iex
+irm https://raw.githubusercontent.com/parameow/skein/main/install.ps1 | iex
 ```
 
 It installs Python if you don't have it, sets up Skein in `%USERPROFILE%\skein` and adds the `skein`
@@ -38,7 +38,7 @@ and the old `AQUA_HOME`, `AQUA_PROVIDER` and `AQUA_MODEL` variables still work.
 Requires Python 3.10+.
 
 ```bash
-git clone https://github.com/parameow/aqua && cd aqua
+git clone https://github.com/parameow/skein && cd skein
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
 ```

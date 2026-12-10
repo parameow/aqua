@@ -1,7 +1,7 @@
 # Skein installer for Windows.
 #
 # Run in PowerShell:
-#   irm https://raw.githubusercontent.com/parameow/aqua/claude/aqua-agent-v1/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/parameow/skein/main/install.ps1 | iex
 #
 # It installs Python if needed, downloads Skein to %USERPROFILE%\skein, sets it up and
 # adds the `skein` command to your PATH. Then it sets up the model: by default a free
@@ -13,7 +13,7 @@ function Install-Skein {
     # python/pip into fatal errors. Cmdlets that must succeed use -ErrorAction Stop.
     $ErrorActionPreference = "Continue"
     $ProgressPreference = "SilentlyContinue"   # makes downloads much faster
-    $Branch = "claude/aqua-agent-v1"
+    $Branch = "main"
     $Root = Join-Path $env:USERPROFILE "skein"
     $App = Join-Path $Root "app"
     $Venv = Join-Path $Root "venv"
@@ -245,7 +245,7 @@ function Install-Skein {
     $unzip = Join-Path $env:TEMP "skein-download"
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/parameow/aqua/archive/refs/heads/$Branch.zip" -OutFile $zip -ErrorAction Stop
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/parameow/skein/archive/refs/heads/$Branch.zip" -OutFile $zip -ErrorAction Stop
         if (Test-Path $unzip) { Remove-Item $unzip -Recurse -Force -ErrorAction Stop }
         Expand-Archive -Path $zip -DestinationPath $unzip -Force -ErrorAction Stop
         $src = Get-ChildItem $unzip -Directory | Select-Object -First 1
