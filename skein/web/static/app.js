@@ -37,6 +37,8 @@
     history.replaceState(null, "", location.pathname);
   }
   const TOKEN = localStorage.getItem("skein-token") || "";
+  // Opened from a phone over Wi-Fi (not on the computer itself): see phone.py.
+  const IS_PHONE_LINK = !["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
 
   // ---- icons ----
   const P = {
@@ -88,6 +90,7 @@
     slash: '<path d="M15 4 9 20"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     plug: '<path d="M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4"/>',
+    phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>',
     list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
     ask: '<path d="M9.2 9a3 3 0 1 1 4.1 2.8c-.8.3-1.3 1-1.3 1.9v.3M12 17.5h.01"/><circle cx="12" cy="12" r="9"/>',
     thumbUp: '<path d="M7 11v9H4v-9zM7 11l4-7c1.4 0 2.3 1.2 2 2.5L12.5 10H18a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 16.8 20H7"/>',
@@ -808,6 +811,11 @@
     try {
       next = await api("/api/state");
     } catch (e) {
+      if (e.status === 401 && IS_PHONE_LINK) {
+        localStorage.removeItem("skein-token");
+        showPair("This phone isn't connected any more. Pair it again with the code on your computer.");
+        return;
+      }
       thread.innerHTML = `<div class="error-card"><div><strong>Can't reach ${esc(BRAND.name)}.</strong> ${esc(e.message)}. Open it again from the ${esc(BRAND.name)} shortcut, or run <code>skein ui</code>.</div></div>`;
       return;
     }
@@ -990,6 +998,7 @@
     },
     settings() { refresh(); },
     gateway() { if (panel === "connections") renderPanel(); },
+    phones_changed() { if (panel === "connections") renderPanel(); },
     voice_installed(ev) {
       toast(ev.ok ? "Voice messages are ready. Send your bot a voice note." : `Couldn't set up voice messages. ${ev.message || ""}`, 7000);
     },
@@ -2470,19 +2479,111 @@
   }
   async function connectionsBody(body) {
     if (!gwState) body.innerHTML = '<p class="empty">Loading…</p>';
-    try { gwState = await api("/api/gateway"); } catch (e) { body.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    try {
+      [gwState, phState] = await Promise.all([api("/api/gateway"), IS_PHONE_LINK ? null : api("/api/phone").catch(() => null)]);
+    } catch (e) { body.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
     if (panel !== "connections") return;
     const g = gwState;
     const keep = document.activeElement && body.contains(document.activeElement) && document.activeElement.name === "token" ? document.activeElement.value : null;
     const waiting = g.pending.length ? `<section class="setting waiting"><span class="lbl">Waiting for you</span>${g.pending.map((r) => `<div class="req"><span class="req-who">${icon(PLATFORMS[r.platform].icon)}<strong>${esc(r.name)}</strong> on ${PLATFORMS[r.platform].name}<small>code ${esc(spaced(r.code))}</small></span><button class="btn primary small" type="button" data-gw-allow="${esc(r.code)}">Allow</button><button class="btn ghost small" type="button" data-gw-deny="${esc(r.code)}">Ignore</button></div>`).join("")}<p class="fine">Allow only people you know. Check the code matches the one your bot sent them.</p></section>` : "";
-    body.innerHTML = `<p class="sub">Message ${esc(BRAND.name)} from your phone. Connect a Telegram or Discord bot, then talk to it like you do here. Only people you allow can use it, and it asks before running commands or changing files, with Allow and Deny buttons.</p>
+    body.innerHTML = `<p class="sub">Use ${esc(BRAND.name)} from your phone: in its browser, as an app on your home screen, or through a Telegram or Discord bot. Only people you allow can use it, and it asks before running commands or changing files, with Allow and Deny buttons.</p>
       ${g.active ? "" : `<p class="fine note-card">${icon("plug")}<span>Another copy of ${esc(BRAND.name)} is running these connections (<code>skein gateway</code>). Changes here apply there after you restart it.</span></p>`}
+      ${phoneCard(phState)}
       ${waiting}
       ${Object.keys(PLATFORMS).map((p) => platformCard(p, g)).join("")}
       ${voiceCard(g)}
       <p class="fine">${esc(BRAND.name)} answers while this app (or <code>skein gateway</code>) is running on this computer. Chats from your phone show up in the chat list too. In a chat, send <code>/help</code> to see its commands.</p>`;
     if (keep !== null) { const f = body.querySelector("[data-gw-token] input"); if (f) { f.value = keep; f.focus(); } }
   }
+  // -- the phone app: the app window in your phone's browser, over Wi-Fi --
+  let phState = null, phoneTimer = 0;
+  function phoneCard(ph) {
+    if (IS_PHONE_LINK) {
+      return `<section class="helper step phone-card"><div class="helper-head"><span class="who plat">${icon("phone")}</span><span class="hn"><strong>This phone is connected</strong><span class="maker">Phones are added and removed on your computer, here in Connections.</span></span><span class="pill ok">On</span></div></section>`;
+    }
+    if (!ph || !ph.available) return "";
+    const head = `<div class="helper-head"><span class="who plat">${icon("phone")}</span><span class="hn"><strong>Phone app</strong><span class="maker">Use ${esc(BRAND.name)} in your phone's browser, or put it on your home screen like an app.</span></span>${ph.on ? '<span class="pill ok">On</span>' : '<span class="pill">Off</span>'}</div>`;
+    if (!ph.on) {
+      return `<section class="helper step phone-card">${head}
+        <p class="fine">Your phone talks to this computer over your Wi-Fi. It pairs once with a code, and only phones you pair can get in.</p>
+        ${ph.error ? `<p class="fine test-result bad">${esc(ph.error)}</p>` : ""}
+        <div class="actions"><button class="btn primary small" type="button" data-phone-on>${icon("phone")}Turn on</button></div></section>`;
+    }
+    clearTimeout(phoneTimer);
+    if (ph.expires_in) phoneTimer = setTimeout(() => { if (panel === "connections") renderPanel(); }, (ph.expires_in + 1) * 1000);
+    const home = ph.addresses.filter((a) => !a.tailscale), away = ph.addresses.filter((a) => a.tailscale);
+    const link = home[0] || away[0];
+    const scan = link && window.SkeinQR ? `<div class="qr">${window.SkeinQR.svg(`${link.url}/#c=${ph.code}`, "QR code that connects your phone")}</div>` : "";
+    const steps = link
+      ? `<div class="pair-box">${scan}<ol class="howto">
+          <li>Put your phone on the same Wi-Fi as this computer.</li>
+          <li>Scan this square with your phone's camera. Or open <strong class="addr">${esc(link.url)}</strong> and type <strong class="pair-code">${esc(spaced(ph.code))}</strong>.</li>
+          <li>Make it an app: on an iPhone, tap <b>Share</b> then <b>Add to Home Screen</b>. On Android, tap <b>⋮</b> then <b>Add to Home screen</b>.</li>
+        </ol></div>
+        <p class="fine">The code changes every 10 minutes and works once. <button class="linkish" type="button" data-phone-code>New code</button></p>`
+      : `<p class="fine test-result bad">Couldn't find this computer's network address. Check it's connected to Wi-Fi or a cable.</p>`;
+    const awayNote = away.length
+      ? `<p class="fine">Away from home, with Tailscale on: <strong class="addr">${esc(away[0].url)}</strong></p>`
+      : `<p class="fine">Away from home? Install <a href="https://tailscale.com/download" target="_blank" rel="noreferrer">Tailscale</a> (free) on this computer and your phone, and sign in on both. Its address then shows up here.</p>`;
+    const people = ph.phones.length
+      ? ph.phones.map((p) => `<div class="req"><span class="req-who">${icon("phone")}<strong>${esc(p.name)}</strong><small>last used ${esc(fmtWhen(new Date(p.last_seen * 1000).toISOString()))}</small></span><button class="btn ghost small" type="button" data-phone-remove="${esc(p.id)}">Remove</button></div>`).join("")
+      : `<p class="fine">None yet.</p>`;
+    const windows = /Windows/.test(navigator.userAgent) ? `<p class="fine">If Windows asks whether Python may use the network, tick <b>Private networks</b> and choose <b>Allow</b>.</p>` : "";
+    return `<section class="helper step phone-card">${head}${steps}${awayNote}${windows}
+      <div class="people"><span class="lbl">Paired phones</span>${people}</div>
+      <div class="actions"><button class="btn ghost small" type="button" data-phone-off>Turn off</button></div></section>`;
+  }
+  async function phoneAction(action, data, done) {
+    try {
+      phState = await api(`/api/phone/${action}`, data);
+      if (done) toast(done);
+      renderPanel();
+    } catch (err) { toast(err.message, 7000); }
+  }
+  // The screen a phone sees until it's paired: type (or scan) the code shown on the computer.
+  function phoneModel() {
+    const ua = navigator.userAgent;
+    return /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android phone" : "Phone";
+  }
+  function showPair(message) {
+    document.getElementById("pairScreen")?.remove();
+    $("app").hidden = true;
+    const screen = document.createElement("main");
+    screen.className = "pair-screen";
+    screen.id = "pairScreen";
+    screen.innerHTML = `<div class="pair-card">
+      <img src="${logoSrc()}" alt="" width="56" height="56">
+      <h1>Connect this phone to ${esc(BRAND.name)}</h1>
+      <p>On your computer, open ${esc(BRAND.name)}, click the plug on the left (<b>Connections</b>) and turn on <b>Phone app</b>. Scan the square it shows, or type its 6 digits here.</p>
+      <form id="pairForm" autocomplete="off"><input class="field" id="pairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456" aria-label="Code from your computer"><button class="btn primary" type="submit">Connect</button></form>
+      <p class="fine" id="pairMsg" role="status">${esc(message || "")}</p></div>`;
+    document.body.appendChild(screen);
+    const form = screen.querySelector("#pairForm"), field = screen.querySelector("#pairCode"), msg = screen.querySelector("#pairMsg");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const code = field.value.replace(/\D/g, "");
+      if (code.length !== 6) { msg.textContent = "The code has 6 digits."; field.focus(); return; }
+      msg.textContent = "Connecting…";
+      try {
+        const r = await fetch("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, name: phoneModel() }) });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || `That didn't work (${r.status}).`);
+        localStorage.setItem("skein-token", data.token);
+        location.replace(location.pathname);
+      } catch (err) { msg.textContent = err.message; field.select(); }
+    });
+    const fromScan = () => {
+      const code = new URLSearchParams(location.hash.slice(1)).get("c");
+      if (!code) return false;
+      history.replaceState(null, "", location.pathname);
+      field.value = code;
+      form.requestSubmit();
+      return true;
+    };
+    window.addEventListener("hashchange", fromScan);
+    if (!fromScan()) field.focus();
+  }
+
   function voiceCard(g) {
     const state = g.voice ? '<span class="pill ok">Ready</span>' : g.voice_installing ? '<span class="pill">Setting up…</span>' : "";
     const why = g.voice === "command" ? "Uses the voice command in your settings." : g.voice ? "Speech is turned into text on this computer. Nothing is sent anywhere else." : "Send a voice note to your bot and it reads what you said. The speech is turned into text on this computer, so nothing is sent anywhere else. Setting it up downloads about 200 MB.";
@@ -2996,6 +3097,11 @@
     const mu = t.closest("[data-model-use]");
     if (mu) { modelAction("use", { name: mu.dataset.modelUse }); return; }
     if (t.closest("[data-doctor]")) { openDoctor(); return; }
+    if (t.closest("[data-phone-on]")) { phoneAction("enable", { on: true }, "Phone app is on. Scan the square with your phone."); return; }
+    if (t.closest("[data-phone-off]")) { phoneAction("enable", { on: false }, "Phone app is off. Paired phones can't connect until you turn it back on."); return; }
+    if (t.closest("[data-phone-code]")) { phoneAction("code", {}); return; }
+    const rmPhone = t.closest("[data-phone-remove]");
+    if (rmPhone) { phoneAction("remove", { id: rmPhone.dataset.phoneRemove }, "Phone removed. It can't connect any more."); return; }
     if (t.closest("[data-gw-voice]")) { gatewayAction("voice", {}, "Setting up voice messages. This can take a few minutes."); return; }
     if (gw("allow")) { gatewayAction("allow", { code: gw("allow").dataset.gwAllow }, "Allowed. They can talk to you now."); return; }
     if (gw("deny")) { gatewayAction("deny", { code: gw("deny").dataset.gwDeny }); return; }
@@ -3094,6 +3200,10 @@
   $("newChatKbd").textContent = IS_MAC ? "⌥ N" : "Alt N";
   input.placeholder = BRAND.placeholder || `Message ${BRAND.name}`;
   document.title = BRAND.name;
+  if (!TOKEN && IS_PHONE_LINK) {
+    showPair();
+    return;
+  }
   if (!TOKEN) {
     thread.innerHTML = `<div class="error-card"><div><strong>Open ${esc(BRAND.name)} from its shortcut.</strong> This page needs the link that <code>skein ui</code> opens.</div></div>`;
     return;

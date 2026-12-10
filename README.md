@@ -181,6 +181,34 @@ Start by copying the matching file from `skein/web/static/` and editing it.
 The app only accepts connections from your own computer and needs a secret token (kept in
 `~/.skein/ui-token`) that the shortcut passes along, so other websites you visit can't talk to it.
 
+## Use it on your phone (the phone app)
+
+Skein also works in your phone's browser, and you can put it on your home screen so it opens like an
+app. It's the same Skein as on your computer: same chats, memory and Allow/Deny buttons.
+
+1. On your computer, open **Connections** (the plug in the rail) and press **Turn on** under
+   **Phone app**.
+2. Put your phone on the same Wi-Fi as your computer and point its camera at the square that
+   appears. That opens Skein on your phone and connects it. (No camera? Open the address shown
+   and type the 6-digit code.)
+3. To make it an app: on an iPhone, tap **Share** then **Add to Home Screen**. On Android, tap the
+   **⋮** menu then **Add to Home screen**.
+
+The first time, Windows may ask whether Python can use the network: choose **Allow** for private
+networks, or phones can't reach it. Your computer has to be on, with Skein open, for the phone to
+work.
+
+**Away from home:** install the free [Tailscale](https://tailscale.com) app on your computer and
+your phone and sign in on both. Its address then shows up in the Phone app card, and works from
+anywhere.
+
+**How it stays private:** the phone app is off until you turn it on. Each code lasts 10 minutes,
+works once and allows 5 wrong tries. Each phone gets its own key (only a fingerprint of it is
+saved, in `~/.skein/phones.json`), and you can remove a phone at any time in Connections. Phones
+can chat but can't add or remove other phones. The address only works on your home network (or
+Tailscale) unless you forward a port on your router, which you shouldn't. The connection isn't
+encrypted on your Wi-Fi, so use it on networks you trust; Tailscale encrypts it.
+
 ## Message it from your phone (Telegram and Discord)
 
 Skein can answer you in Telegram or Discord while your computer is on. It's the same Skein, with
@@ -431,6 +459,7 @@ Optional settings go in `~/.skein/config.json` (move the whole folder with `SKEI
   "show_thinking": false,
   "web_tools": true,
   "personality": "concise",
+  "phone_access": false,
   "disabled_tools": ["team"],
   "quick_commands": {"standup": "Summarise what I worked on yesterday from my git commits"},
   "learning_reviews": true,
@@ -451,9 +480,11 @@ to pick its model), and `command` points at the tool if it isn't on your PATH. `
 takes the groups `plan`, `shell`, `files`, `web`, `memory`, `skills`, `team`, `schedule` and `recall`.
 `review_every` is how many messages (or tool calls) pass between background learning reviews.
 `voice_model` picks the faster-whisper model (`tiny`, `base`, `small`, `medium`, `large-v3`).
+`phone_access` turns on the phone app (Connections does this for you); phones use the app's port + 1
+(8643 by default).
 
 Other files in `~/.skein/`: `SOUL.md` (your instructions for Skein), `gateway.json` (bot tokens and
-who's allowed) and `schedules.json` (scheduled tasks).
+who's allowed), `schedules.json` (scheduled tasks) and `phones.json` (paired phones).
 
 `SKEIN_PROVIDER` and `SKEIN_MODEL` override the provider and model; `OLLAMA_HOST` points Skein at an
 Ollama server on another address. Other fields are in `skein/config.py`.
