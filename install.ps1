@@ -48,6 +48,18 @@ function Install-Aqua {
     }
 
     # Writes provider (and optionally ollama_model) into %USERPROFILE%\.aqua\config.json.
+    function Stop-Aqua {
+        # Every aqua process runs from (or is started with) a file inside $Venv.
+        $mine = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+            $_.ProcessId -ne $PID -and (
+                ("$($_.ExecutablePath)" -like "$Venv\*") -or ("$($_.CommandLine)" -like "*$Venv\*"))
+        })
+        if ($mine.Count -eq 0) { return }
+        Say "Closing aqua so it can be updated..."
+        foreach ($p in $mine) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Seconds 2
+    }
+
     function Set-AquaProvider($provider, $ollamaModel) {
         $aquaHome = if ($env:AQUA_HOME) { $env:AQUA_HOME } else { Join-Path $env:USERPROFILE ".aqua" }
         New-Item -ItemType Directory -Force -Path $aquaHome | Out-Null
@@ -179,7 +191,9 @@ function Install-Aqua {
     }
     Say "Using Python: $Python"
 
-    # 2. Download aqua
+    # 2. Close any aqua that is still running: Windows can't replace a program while it runs
+    Stop-Aqua
+
     Say "Downloading aqua..."
     $zip = Join-Path $env:TEMP "aqua-download.zip"
     $unzip = Join-Path $env:TEMP "aqua-download"
@@ -208,7 +222,16 @@ function Install-Aqua {
     }
     Say "Installing aqua and its dependencies..."
     & $VenvPython -m pip install --quiet --disable-pip-version-check $App
-    if ($LASTEXITCODE -ne 0) { Fail "pip install failed (see the messages above)."; return }
+    if ($LASTEXITCODE -ne 0) {
+        # Usually a file still in use; close aqua again and retry once.
+        Stop-Aqua
+        & $VenvPython -m pip install --quiet --disable-pip-version-check $App
+    }
+    if ($LASTEXITCODE -ne 0) {
+        Fail "pip install failed (see the messages above)."
+        Write-Host "Close every aqua window, then run the installer again."
+        return
+    }
     & $VenvPython -m pip install --quiet --disable-pip-version-check --force-reinstall --no-deps $App
     if ($LASTEXITCODE -ne 0) { Fail "pip install failed (see the messages above)."; return }
 
