@@ -1,6 +1,6 @@
 # aqua
 
-A personal AI agent that lives in your terminal. It runs commands, reads and edits files and searches
+A personal AI agent that lives on your computer, in its own app window or in your terminal. It runs commands, reads and edits files and searches
 the web for you. It remembers who you are between sessions and writes itself reusable skills as it
 learns how to do things. Inspired by Nous Research's Hermes Agent; built on Claude.
 
@@ -22,7 +22,8 @@ command. Then it asks how aqua should run:
    to use it. No account or API key.
 2. **Claude**: asks for your Anthropic API key (pay-as-you-go, from platform.claude.com).
 
-Then type `aqua` to start. Run the same line again to update aqua or switch.
+It also puts an **aqua** shortcut on your desktop and in the Start menu, and opens the app when it
+finishes. Run the same line again to update aqua or switch.
 
 ### macOS and Linux
 
@@ -38,7 +39,40 @@ To use Claude, sign in to the Anthropic API with `ant auth login`, or set `ANTHR
 To run free on your own machine instead, install [Ollama](https://ollama.com), run
 `ollama pull qwen3:8b`, and start aqua with `aqua --ollama`.
 
-## Use
+## The app
+
+![The aqua app](docs/app.png)
+
+Double-click the **aqua** shortcut, or run `aqua ui`. The app opens in your web browser and runs
+entirely on your computer (at `http://127.0.0.1:8642`; nothing is put on the internet). A small
+minimized window keeps it running: close that window to quit.
+
+- Chat, with each command and file change shown as a card you can open.
+- When aqua wants to run a command or change a file, it asks first: **Allow**, **Allow everything
+  this session**, or **Don't allow**. The **Ask before acting** switch at the top turns this off.
+- **Memory** shows what aqua remembers about you and your computer; add or remove entries there.
+- **Skills** lists the routines aqua has written for itself. **Settings** switches between Ollama and
+  Claude and picks the model.
+- Light and dark themes follow your system, and it works on narrow windows and phones.
+
+### Make it your own
+
+Everything with the name, colours and logo can be replaced without touching the code. Put any of
+these files in `~/.aqua/brand/` (on Windows, `%USERPROFILE%\.aqua\brand\`) and reload the page:
+
+| File | What it changes |
+|---|---|
+| `brand.css` | Colours and fonts. Override the variables in [`aqua/web/static/brand.css`](aqua/web/static/brand.css), e.g. `:root { --brand: #7c5cff; --brand-ink: #fff; }` |
+| `brand.js` | Name, tagline, input placeholder and the four starter suggestions (`window.BRAND = {...}`) |
+| `logo.svg` | The logo in the sidebar and next to replies |
+| `favicon.png` | The browser tab icon |
+
+Start by copying the matching file from `aqua/web/static/` and editing it.
+
+The app only accepts connections from your own computer and needs a secret token (kept in
+`~/.aqua/ui-token`) that the shortcut passes along, so other websites you visit can't talk to it.
+
+## Use in the terminal
 
 ```bash
 aqua                      # interactive chat

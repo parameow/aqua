@@ -9,6 +9,8 @@ from pathlib import Path
 
 from . import __version__
 from .config import Config
+from .display import summarize_args
+from .errors import friendly_error
 from .session import Session
 
 try:  # line editing and history where available
@@ -63,23 +65,6 @@ Commands:
   /exit              quit (Ctrl-D works too)"""
 
 
-def _summarize_args(name: str, args: dict) -> str:
-    if name == "run_shell":
-        return args.get("command", "")
-    if name in ("read_file", "write_file", "edit_file"):
-        return args.get("path", "")
-    if name in ("web_search",):
-        return args.get("query", "")
-    if name in ("web_fetch",):
-        return args.get("url", "")
-    if name == "memory":
-        return f"{args.get('action')} {args.get('target')}: {args.get('content') or args.get('old_text') or ''}"
-    if name in ("skill_view", "skill_manage"):
-        return f"{args.get('action', 'view')} {args.get('name', '')}"
-    parts = [f"{k}={v!r}" for k, v in args.items()]
-    return ", ".join(parts)
-
-
 class ConsoleUI:
     def __init__(self) -> None:
         self._mid_line = False
@@ -102,10 +87,7 @@ class ConsoleUI:
 
     def tool_call(self, name: str, args: dict) -> None:
         self._newline_if_needed()
-        summary = _summarize_args(name, args).replace("\n", " ⏎ ")
-        if len(summary) > 160:
-            summary = summary[:157] + "..."
-        print(cyan(f"⚙ {name}") + " " + dim(summary))
+        print(cyan(f"⚙ {name}") + " " + dim(summarize_args(name, args)))
 
     def tool_result(self, name: str, output: str, is_error: bool) -> None:
         lines = output.strip().splitlines()
@@ -119,7 +101,7 @@ class ConsoleUI:
 
     def server_tool(self, name: str, args: dict) -> None:
         self._newline_if_needed()
-        print(cyan(f"🌐 {name}") + " " + dim(_summarize_args(name, args)))
+        print(cyan(f"🌐 {name}") + " " + dim(summarize_args(name, args)))
 
     def notice(self, message: str) -> None:
         self._newline_if_needed()
@@ -149,44 +131,25 @@ def _make_client():
 
 
 def _print_credentials_help() -> None:
-    print(red("No Anthropic credentials found."))
-    print("Sign in with `ant auth login`, or set ANTHROPIC_API_KEY, then run aqua again.")
+    from .errors import NO_CREDENTIALS
+
+    print(red(NO_CREDENTIALS))
 
 
 def _run_turn(agent, text: str) -> bool:
     """Run one user message. Returns False if aqua should exit."""
-    import anthropic
-
-    from .ollama import OllamaError
-
     try:
         agent.run(text)
         agent.ui.block_end()
     except KeyboardInterrupt:
         agent.ui.notice("\nInterrupted.")
-    except OllamaError as e:
-        agent.ui.notice(str(e))
-    except anthropic.AuthenticationError:
-        _print_credentials_help()
-        return False
-    except anthropic.PermissionDeniedError as e:
-        agent.ui.notice(f"Permission denied by the API: {e.message}")
-    except anthropic.NotFoundError as e:
-        agent.ui.notice(f"Not found (check the model name '{agent.config.model}'): {e.message}")
-    except anthropic.RateLimitError:
-        agent.ui.notice("Rate limited, even after retries. Wait a bit and try again.")
-    except anthropic.BadRequestError as e:
-        agent.ui.notice(f"The API rejected the request: {e.message}")
-    except anthropic.APIStatusError as e:
-        agent.ui.notice(f"API error {e.status_code}: {e.message}")
-    except anthropic.APIConnectionError:
-        agent.ui.notice("Couldn't reach the Anthropic API. Check your connection.")
-    except TypeError as e:
-        # The SDK raises this before sending when it finds no credentials.
-        if "authentication" not in str(e):
+    except Exception as e:  # noqa: BLE001 - explained below, or re-raised
+        explained = friendly_error(e, agent.config.active_model)
+        if explained is None:
             raise
-        _print_credentials_help()
-        return False
+        message, fatal = explained
+        agent.ui.notice(message)
+        return not fatal
     return True
 
 
@@ -303,8 +266,13 @@ def interactive(agent, config: Config, client, ui) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["ui"]:
+        from .web.server import main as ui_main
+
+        return ui_main(argv[1:])
     parser = argparse.ArgumentParser(prog="aqua", description="A personal AI agent for your terminal.")
-    parser.add_argument("prompt", nargs="*", help="Run this one request and exit.")
+    parser.add_argument("prompt", nargs="*", help="Run this one request and exit. `aqua ui` opens the app window.")
     parser.add_argument("-c", "--continue", dest="cont", action="store_true", help="Resume the latest session.")
     parser.add_argument("-r", "--resume", metavar="ID", help="Resume a session by id.")
     parser.add_argument("--ollama", action="store_true", help="Use a free local model through Ollama.")

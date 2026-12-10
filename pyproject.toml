@@ -21,3 +21,6 @@ include = ["aqua*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+"aqua.web" = ["static/*"]

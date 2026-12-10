@@ -102,5 +102,22 @@ class Config:
         else:
             self.model = model
 
+    def save_overrides(self, updates: dict) -> None:
+        """Apply settings and remember them in config.json for next time."""
+        known = {f.name for f in fields(self)}
+        path = self.home / "config.json"
+        data: dict = {}
+        if path.exists():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
+            except ValueError:
+                data = {}
+        for key, value in updates.items():
+            if key in known:
+                setattr(self, key, value)
+                data[key] = value
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
     def to_dict(self) -> dict:
         return asdict(self)

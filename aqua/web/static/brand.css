@@ -1,0 +1,63 @@
+/* aqua brand. Change these to rebrand the app window, or put your own
+   brand.css (plus brand.js and logo.svg) in ~/.aqua/brand/ to override it
+   without touching the code. */
+:root {
+  --font-display: "Sora", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-text: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+  /* Lagoon: the brand colour. Buttons, highlights, your messages. */
+  --brand: #12b3c4;
+  --brand-ink: #04262e;          /* text on the brand colour */
+  /* Deep sea: the sidebar. */
+  --deep: #05303b;
+  --deep-2: #0a4250;
+  --deep-ink: #e3f6f8;
+  --deep-muted: #8fc2ca;
+  /* Coral: anything that needs your attention (approvals, stop, errors). */
+  --accent: #ff6b57;
+  --accent-ink: #3a0c05;
+
+  --radius: 14px;
+
+  /* Light theme */
+  --bg: #ffffff;
+  --surface: #f1f7f8;
+  --surface-2: #e5f0f2;
+  --line: #d6e5e8;
+  --ink: #0b2129;
+  --muted: #56707a;
+  --brand-text: #0a7d8b;         /* brand-coloured text and icons on --bg */
+  --accent-soft: #fff1ee;
+  --accent-text: #c23a24;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #061b22;
+    --surface: #0b2730;
+    --surface-2: #10323c;
+    --line: #183c46;
+    --ink: #e4f3f5;
+    --muted: #8ba9b0;
+    --brand-text: #4fd3e0;
+    --deep: #031419;
+    --deep-2: #0a2a33;
+    --accent-soft: #2b1512;
+    --accent-text: #ff8b7a;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #061b22;
+  --surface: #0b2730;
+  --surface-2: #10323c;
+  --line: #183c46;
+  --ink: #e4f3f5;
+  --muted: #8ba9b0;
+  --brand-text: #4fd3e0;
+  --deep: #031419;
+  --deep-2: #0a2a33;
+  --accent-soft: #2b1512;
+  --accent-text: #ff8b7a;
+}

@@ -237,11 +237,41 @@ function Install-Aqua {
         if (-not (Setup-Ollama)) { return }
     }
 
+    # 6. Desktop and Start menu shortcuts that open the aqua app window
+    $AquaExe = Join-Path $Venv "Scripts\aqua.exe"
+    $Icon = Join-Path $Root "aqua.ico"
+    Copy-Item (Join-Path $App "aqua\web\static\aqua.ico") $Icon -Force -ErrorAction SilentlyContinue
+    $made = $false
+    try {
+        $shell = New-Object -ComObject WScript.Shell -ErrorAction Stop
+        $places = @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs"))
+        foreach ($dir in $places) {
+            if (-not $dir -or -not (Test-Path $dir)) { continue }
+            $lnk = $shell.CreateShortcut((Join-Path $dir "aqua.lnk"))
+            $lnk.TargetPath = $AquaExe
+            $lnk.Arguments = "ui"
+            $lnk.WorkingDirectory = $env:USERPROFILE
+            $lnk.WindowStyle = 7   # start minimized: the app opens in your browser
+            $lnk.Description = "Open aqua"
+            if (Test-Path $Icon) { $lnk.IconLocation = "$Icon,0" }
+            $lnk.Save()
+            $made = $true
+        }
+    } catch {
+        Write-Host "Couldn't create the desktop shortcut. You can still type  aqua ui  to open the app." -ForegroundColor Yellow
+    }
+
     Write-Host ""
     Write-Host "aqua is installed." -ForegroundColor Green
-    Write-Host "Type  aqua  and press Enter to start. (In other windows that were already open, restart them first.)"
+    if ($made) { Write-Host "Double-click  aqua  on your desktop (or find it in the Start menu) to open the app." }
+    Write-Host "Or type  aqua ui  for the app window, or  aqua  to chat right here in the terminal."
+    Write-Host "(Terminal windows that were already open need restarting before the  aqua  command works there.)"
     Write-Host "With Ollama, the first reply can take a little while as the model loads."
     Write-Host ""
+    if (Test-Path $AquaExe) {
+        Say "Opening aqua..."
+        Start-Process -FilePath $AquaExe -ArgumentList "ui" -WorkingDirectory $env:USERPROFILE -WindowStyle Minimized -ErrorAction SilentlyContinue
+    }
 }
 
 Install-Aqua

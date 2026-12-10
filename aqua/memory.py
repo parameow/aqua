@@ -88,6 +88,15 @@ class MemoryStore:
         self._save(target, entries)
         return f"Removed from {target}. {target}: {self.usage(target)}"
 
+    def remove_entry(self, target: str, entry: str) -> str:
+        """Remove the entry whose text is exactly `entry` (used by the app window)."""
+        entries = self.entries(target)
+        if entry.strip() not in entries:
+            raise ValueError("That memory no longer exists")
+        entries.remove(entry.strip())
+        self._save(target, entries)
+        return f"Removed from {target}. {target}: {self.usage(target)}"
+
     def render(self) -> str:
         """The memory section of the system prompt."""
         parts = []
