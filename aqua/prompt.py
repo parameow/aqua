@@ -7,6 +7,8 @@ import datetime
 import platform
 from pathlib import Path
 
+from .tools.shell import SHELL_NAME
+
 from .memory import MemoryStore
 from .skills import SkillStore
 
@@ -44,6 +46,7 @@ def build_system_prompt(memory: MemoryStore, skills: SkillStore, cwd: Path) -> s
         f"# Environment\n"
         f"- Date: {datetime.date.today().isoformat()}\n"
         f"- OS: {platform.system()} {platform.release()}\n"
+        f"- Shell used by run_shell: {SHELL_NAME}\n"
         f"- Working directory: {cwd}"
     )
     return "\n\n".join(

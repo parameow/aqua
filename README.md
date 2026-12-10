@@ -6,6 +6,20 @@ learns how to do things. Inspired by Nous Research's Hermes Agent; built on Clau
 
 ## Install
 
+### Windows
+
+Open PowerShell (press the Windows key, type `powershell`, press Enter), paste this line and press Enter:
+
+```powershell
+irm https://raw.githubusercontent.com/parameow/aqua/claude/aqua-agent-v1/install.ps1 | iex
+```
+
+It installs Python if you don't have it, sets up aqua in `%USERPROFILE%\aqua`, asks for your
+Anthropic API key, and adds the `aqua` command. Then type `aqua` to start. Run the same line again
+to update.
+
+### macOS and Linux
+
 Requires Python 3.10+.
 
 ```bash

@@ -16,6 +16,16 @@ try:  # line editing and history where available
 except ImportError:  # pragma: no cover - Windows without pyreadline
     readline = None  # type: ignore[assignment]
 
+if sys.platform == "win32":
+    # Print emoji and non-Latin text without crashing, and turn on ANSI colors
+    # in the classic Windows console.
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    os.system("")
+
 COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
 
 
