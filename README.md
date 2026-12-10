@@ -24,8 +24,6 @@ remembers you between chats and gets better at what you ask for most.</p>
   <img src="docs/phone.png" width="22%" alt="Skein on a phone">
 </p>
 
-Inspired by Nous Research's Hermes Agent; built on Claude.
-
 ## Install
 
 ### Windows
