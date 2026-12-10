@@ -50,8 +50,9 @@ minimized window keeps it running: close that window to quit.
 It's laid out like a code editor: an icon rail on the left (chats, team, memory, skills, theme,
 settings), your chats beside it, tabs across the top (Settings, Memory and the rest open as tabs
 next to the chat), and a status bar along the bottom that shows the model, the working folder and
-whether aqua asks first. The status bar changes colour with what aqua is doing: aqua while it
-works, coral when it needs your OK. Dark is the default; switch with the moon button.
+whether aqua asks first. While aqua works, a thin line runs under the tabs and the status bar shows
+a running clock; it turns coral when aqua needs your OK. The look is bone-white type on a deep
+green-black (dark, the default) or the same colours flipped (light); switch with the moon button.
 
 - **Chat** with replies in full Markdown: tables, checklists, quotes and code with syntax colours
   and a Copy button. Hover a message to copy it; **Retry** or **Edit** your latest message to run it again.
@@ -66,9 +67,19 @@ works, coral when it needs your OK. Dark is the default; switch with the moon bu
 - **In the status bar:** click the **model** to switch (your Ollama models are listed with their
   size), the **folder** to change where aqua works, and the token count for a breakdown. Attach
   text files with the clip in the message box, or drag them in.
-- **Start page:** suggestions to try, quick set-up links, your recent chats and the main shortcuts.
-- **Chats** are grouped by day and searchable. Rename, export to Markdown or delete them from the `⋯`
-  menu, or click the title at the top to rename.
+- **Start page:** the working folder, model and safety setting at a glance (click any to change it),
+  four suggestions to try, quick set-up links and your recent chats.
+- **Chats** are grouped by day and searchable. Pin, rename, export to Markdown or delete them from
+  the `⋯` menu, or click the title at the top to rename. Pinned chats stay at the top.
+- **Chat tabs.** Chats you open stay as tabs across the top, like files in an editor. Click to
+  switch; `×` or a middle click closes one.
+- **Keep typing while it works.** Send a message while aqua is busy and it waits in line above the
+  box, then goes out when the reply finishes (click it to edit it, `×` to drop it). `Esc` or Stop
+  ends the reply; anything still waiting comes back to the box.
+- **Drafts are kept** per chat, even after you close the window.
+- **Long pastes** (a log, a big file) become an attachment instead of filling the box.
+- **Code blocks** have a Wrap button for long lines (it applies to every block and is remembered).
+- **Drag the edge of the chat list** to make it wider or narrower; double-click the edge to reset.
 - **Memory** is searchable and every entry can be edited. **Skills** can be written and edited by
   hand, with a live preview. **Team** shows who's ready and how to set up the rest.
 - **Settings:** light, dark or system theme, Ollama or Claude, effort, web tools, the Ollama address
@@ -83,6 +94,9 @@ works, coral when it needs your OK. Dark is the default; switch with the moon bu
 | `Ctrl+K` (`⌘K` on a Mac) | Commands and chat search |
 | `Alt+N` or `Ctrl+Shift+O` | New chat |
 | `Ctrl+B` | Show or hide the chat list |
+| `Alt+↑` / `Alt+↓` | Previous or next chat |
+| `Enter` while aqua works | Queue the message for when it finishes |
+| `Esc` | Close a menu or panel; otherwise stop the reply |
 | `↑` / `↓` in an empty message box | Messages you sent before |
 | `/` | Quick actions: `/new`, `/team`, `/memory`, `/skills`, `/export`, `/folder`, `/model`… |
 | `@` | Hand part of the job to a helper: `@claude`, `@chatgpt`, `@antigravity`, `@gemini` |
@@ -96,7 +110,7 @@ these files in `~/.aqua/brand/` (on Windows, `%USERPROFILE%\.aqua\brand\`) and r
 
 | File | What it changes |
 |---|---|
-| `brand.css` | Colours and fonts. Set only the variables you want from [`aqua/web/static/brand.css`](aqua/web/static/brand.css), e.g. `:root { --brand: #e0662f; --brand-ink: #fff; }`. Tints, shadows and hover colours are mixed from them, and anything you leave out keeps aqua's default in both light and dark |
+| `brand.css` | Colours and fonts. Set only the variables you want from [`aqua/web/static/brand.css`](aqua/web/static/brand.css), e.g. `:root { --brand: #e0662f; --brand-ink: #fff; }`. Tints, shadows and hover colours are mixed from them, and anything you leave out keeps aqua's default in both light and dark. Primary buttons use `--action` (the text colour by default); add `--action: var(--brand); --action-ink: var(--brand-ink);` for buttons in your brand colour |
 | `brand.js` | Name, tagline, input placeholder and the four starter suggestions (`window.BRAND = {...}`) |
 | `logo.svg` | The logo in the sidebar and next to replies |
 | `favicon.png` | The browser tab icon |

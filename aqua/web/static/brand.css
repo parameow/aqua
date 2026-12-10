@@ -7,72 +7,74 @@
      :root { --brand: #e0662f; --brand-ink: #ffffff; }
 
    Anything you leave out keeps aqua's default. Tints, shadows and hover states
-   are mixed from these colours, so they follow your brand automatically. */
+   are mixed from these colours, so they follow your brand automatically.
+   Primary buttons use --action (the ink by default); set
+   --action: var(--brand); --action-ink: var(--brand-ink); for brand-coloured buttons. */
 :root {
-  --font-display: "Sora", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --font-text: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Onest", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-text: "Onest", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
 
-  /* Lagoon: the brand colour. Buttons, highlights, focus rings. */
-  --brand: #12b3c4;
-  --brand-ink: #03252c;          /* text on the brand colour */
-  /* Deep sea: the sidebar. */
-  --deep: #062a33;
-  --deep-2: #0c3a46;
-  --deep-ink: #e2f4f6;
-  --deep-muted: #86b5bd;
-  /* Coral: anything that needs your attention (approvals, stop, errors). */
-  --accent: #ff6b57;
-  --accent-ink: #3a0c05;
+  /* Pale jade: the one live touch. Working, focus, the progress line. */
+  --brand: #9fc7b8;
+  --brand-ink: #161c1a;          /* text on the brand colour */
+  /* Coral: anything that needs your attention (approvals, errors). */
+  --accent: #e8735c;
+  --accent-ink: #2a0d06;
 
-  --radius: 8px;
+  --radius: 6px;                 /* cards; controls are 4px, floating panels 8px */
 
-  /* Light theme: a clear working area inside the deep-sea frame. */
-  --bg: #f6f9fa;                 /* the canvas behind the conversation */
-  --raised: #ffffff;             /* cards, the composer, panels */
-  --surface: #eaf1f3;            /* subtle fills: code, chips, inputs */
-  --surface-2: #dfe9ec;          /* stronger fills, hover */
-  --line: #d8e3e6;               /* hairlines */
-  --ink: #0c1f26;
-  --muted: #5b6f77;
-  --brand-text: #087788;         /* brand-coloured text and icons on the canvas */
-  --accent-soft: #fff0ed;
-  --accent-text: #c03a25;
+  /* Light theme: green-black ink on bone. */
+  --bg: #eceae3;                 /* the canvas behind the conversation */
+  --raised: #f5f4ef;             /* cards, the composer, panels */
+  --surface: #e3e2da;            /* subtle fills */
+  --surface-2: #d8d7cf;          /* stronger fills */
+  --line: #cfcdc5;               /* hairlines */
+  --ink: #161c1a;
+  --muted: #555a55;
+  --brand-text: #2e6b59;         /* brand-coloured text and icons on the canvas */
+  --accent-soft: #f7e3dc;
+  --accent-text: #b33f27;
+  /* The frame: rail, chat list, tab bar and status bar. */
+  --deep: #e3e2da;
+  --deep-2: #d3d2cb;
+  --deep-ink: #161c1a;
+  --deep-muted: #555a55;
 }
 
-/* Dark theme (the default): deep slate with a breath of teal. */
+/* Dark theme (the default): bone on green-black, panels barely lighter than the ground. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0d1418;
-    --raised: #121b20;
-    --surface: #162127;
-    --surface-2: #1d2930;
-    --line: #223039;
-    --ink: #e2eaee;
-    --muted: #8d9da6;
-    --brand-text: #4fd6e3;
-    --deep: #0a1216;
-    --deep-2: #14202a;
-    --deep-ink: #d3dfe4;
-    --deep-muted: #7f939c;
-    --accent-soft: #2a1714;
-    --accent-text: #ff8e7e;
+    --bg: #161c1a;
+    --raised: #1b2220;
+    --surface: #1f2725;
+    --surface-2: #28312e;
+    --line: #2c3431;
+    --ink: #e3e2da;
+    --muted: #8e948d;
+    --brand-text: #9fc7b8;
+    --accent-soft: #2e1d18;
+    --accent-text: #f0937f;
+    --deep: #121715;
+    --deep-2: #1f2725;
+    --deep-ink: #e3e2da;
+    --deep-muted: #8e948d;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #0d1418;
-  --raised: #121b20;
-  --surface: #162127;
-  --surface-2: #1d2930;
-  --line: #223039;
-  --ink: #e2eaee;
-  --muted: #8d9da6;
-  --brand-text: #4fd6e3;
-  --deep: #0a1216;
-  --deep-2: #14202a;
-  --deep-ink: #d3dfe4;
-  --deep-muted: #7f939c;
-  --accent-soft: #2a1714;
-  --accent-text: #ff8e7e;
+  --bg: #161c1a;
+  --raised: #1b2220;
+  --surface: #1f2725;
+  --surface-2: #28312e;
+  --line: #2c3431;
+  --ink: #e3e2da;
+  --muted: #8e948d;
+  --brand-text: #9fc7b8;
+  --accent-soft: #2e1d18;
+  --accent-text: #f0937f;
+  --deep: #121715;
+  --deep-2: #1f2725;
+  --deep-ink: #e3e2da;
+  --deep-muted: #8e948d;
 }

@@ -7,6 +7,7 @@
   const esc = MD.esc;
   const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const MOD = IS_MAC ? "⌘" : "Ctrl";
+  const ALT = IS_MAC ? "⌥" : "Alt";
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } },
@@ -57,6 +58,11 @@
     sidebar: '<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/>',
     up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     home: '<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/>',
+    pin: '<path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z"/><path d="M12 14v6"/>',
+    stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>',
+    unfold: '<path d="m7 9 5-5 5 5M7 15l5 5 5-5"/>',
+    fold: '<path d="m7 4 5 5 5-5M7 20l5-5 5 5"/>',
+    wrap: '<path d="M4 6h16M4 12h13a3 3 0 0 1 0 6h-4M4 18h5"/><path d="m15 16-2 2 2 2"/>',
     at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
     slash: '<path d="M15 4 9 20"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -190,50 +196,41 @@
   }
 
   function welcome() {
-    const hour = new Date().getHours();
-    const hello = hour < 5 ? "Up late?" : hour < 12 ? "Good morning." : hour < 18 ? "Good afternoon." : "Good evening.";
     const icons = ["folder", "search", "bulb", "book"];
     const sugg = (BRAND.suggestions || []).map((s, n) =>
       `<button class="suggestion" type="button" data-n="${n}" title="${esc(s.text)}"><span class="sicon">${icon(P[s.icon] ? s.icon : icons[n % icons.length])}</span><strong>${esc(s.title)}</strong><span class="sdesc">${esc(s.text)}</span></button>`).join("");
-    const recent = (S.sessions || []).slice(0, 6).map((r) =>
-      `<button class="start-row" type="button" data-open="${esc(r.id)}" title="${esc(r.snippet || r.title)}">${icon("chat")}<span>${esc(r.title)}</span><span class="meta">${esc(dayGroup(r.updated || 0))}</span></button>`).join("");
+    const recent = (S.sessions || []).slice(0, 5).map((r) =>
+      `<button class="start-row" type="button" data-open="${esc(r.id)}" title="${esc(r.snippet || r.title)}">${icon(isPinned(r.id) ? "pin" : "chat")}<span>${esc(r.title)}</span><span class="meta">${esc(dayGroup(r.updated || 0))}</span></button>`).join("");
     const fresh = !thread.querySelector(".welcome");
-    const key = (k, what) => `<dt><kbd>${k}</kbd></dt><dd>${what}</dd>`;
+    const c = S.config;
+    const local = c.provider === "ollama";
+    const ask = c.approvals !== "auto";
+    // The facts that decide what happens next, each one a switch.
+    const facts = `<div class="start-facts">
+        <button class="chip-ui" type="button" data-start="folder" title="Working folder: ${esc(S.cwd || "")}. Click to change.">${icon("folder")}<span class="mono">${esc(S.cwd_display || "~")}</span></button>
+        <button class="chip-ui" type="button" data-fact="model" title="Switch model">${icon("cube")}<span class="mono">${esc(c.model)}</span><span class="soft">${local ? "on this PC" : "Claude"}</span></button>
+        <button class="chip-ui${ask ? "" : " warn"}" type="button" data-fact="safety" title="${ask ? "Click to let it act on its own" : "Click to make it ask first"}"><span class="dot"></span><span>${ask ? "Asks before it acts" : "Acts without asking"}</span></button>
+      </div>`;
     return `<section class="welcome${fresh ? " enter" : ""}">
       <header class="start-head">
-        <svg class="start-mark" viewBox="0 0 76 76" aria-hidden="true">
-          <defs><linearGradient id="wa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sa0"/><stop offset="1" class="sa1"/></linearGradient></defs>
-          <ellipse class="ring" cx="38" cy="60" rx="22" ry="6"/>
-          <ellipse class="ring r2" cx="38" cy="60" rx="22" ry="6"/>
-          <ellipse class="ring r3" cx="38" cy="60" rx="22" ry="6"/>
-          <g transform="translate(18 2) scale(.62)"><g class="drop">
-            <path d="M32 3C32 3 11 27.5 11 41.5a21 21 0 0 0 42 0C53 27.5 32 3 32 3Z" fill="url(#wa)"/>
-            <path class="fold" d="M12.5 46c6-4.5 12.5-4.5 19.5 0s13.5 4.5 19.5 0c-1.6 9.6-9.7 16.5-19.5 16.5S14.1 55.6 12.5 46Z"/>
-            <path d="M20.5 36.5c.8-5.5 4.3-11 8-15.8" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="3.2" stroke-linecap="round"/>
-          </g></g>
-        </svg>
-        <div>
-          <h2>${esc(hello)} <span>${esc(BRAND.prompt || "What should we get done?")}</span></h2>
-          <p class="lead">${esc(BRAND.tagline || "")} It runs commands and edits files in the folder you choose, and remembers what you ask it to.</p>
-        </div>
+        <img src="logo.svg" alt="" width="28" height="28">
+        <h2>${esc(BRAND.prompt || "What should we get done?")}</h2>
+        ${facts}
       </header>
+      <div class="suggest" aria-label="Try asking">${sugg}</div>
       <div class="start-cols">
         <div class="start-col">
-          <h3>Try asking</h3>
-          <div class="suggest">${sugg}</div>
-          <h3>Set up</h3>
+          <p class="start-label">Set up</p>
           <div class="start-list">
-            <button class="start-row" type="button" data-start="folder">${icon("folder")}<span>Choose the working folder</span><span class="meta mono">${esc(S.cwd_display || "~")}</span></button>
             <button class="start-row" type="button" data-start="team">${icon("team")}<span>Bring in Claude, ChatGPT and other helpers</span></button>
             <button class="start-row" type="button" data-start="memory">${icon("bulb")}<span>Tell ${esc(BRAND.name)} about yourself</span></button>
             <button class="start-row" type="button" data-start="skills">${icon("book")}<span>Teach it a skill</span></button>
           </div>
+          <button class="start-row" type="button" data-start="keys">${icon("keyboard")}<span>Keyboard shortcuts</span><span class="meta"><kbd>?</kbd></span></button>
         </div>
         <div class="start-col recent-col">
-          <h3>Recent</h3>
+          <p class="start-label">Recent</p>
           <div class="recent">${recent || '<p class="start-empty">Your chats will show up here.</p>'}</div>
-          <h3>Keyboard</h3>
-          <dl class="keys">${key(`${MOD}&nbsp;K`, "Search chats and commands")}${key("/", "Quick actions")}${key("@", "Ask a helper")}${key(`${MOD}&nbsp;B`, "Show or hide chats")}${key("?", "All shortcuts")}</dl>
         </div>
       </div>
     </section>`;
@@ -467,7 +464,24 @@
     if (i < 0) return esc(text);
     return esc(text.slice(0, i)) + `<mark>${esc(text.slice(i, i + q.length))}</mark>` + esc(text.slice(i + q.length));
   }
+  // Pinned chats sit in their own group at the top of the list (kept in this browser).
+  let pins = store.get("aqua-pins", []);
+  const isPinned = (id) => pins.includes(id);
+  function togglePin(id) {
+    pins = isPinned(id) ? pins.filter((x) => x !== id) : [id, ...pins];
+    store.set("aqua-pins", pins);
+    renderSessions();
+    if (thread.querySelector(".welcome")) renderThread();
+  }
   let renaming = null;
+  function sessionRow(s, q, group) {
+    const active = s.id === S.session.id ? " active" : "";
+    if (renaming === s.id) return `<div class="session${active}" data-id="${esc(s.id)}"><input id="renameBox" value="${esc(s.title)}" aria-label="Chat name" maxlength="120"></div>`;
+    const pin = group === "Pinned" ? icon("pin").replace("<svg", '<svg class="pin"') : "";
+    return `<div class="session${active}" data-id="${esc(s.id)}">
+        <button class="session-btn" type="button" data-session="${esc(s.id)}" title="${esc(s.snippet || s.title)}">${pin}<span>${highlightMatch(s.title, q)}</span></button>
+        <button class="session-more" type="button" data-more="${esc(s.id)}" aria-label="More for ${esc(s.title)}" aria-haspopup="menu">${icon("dots")}</button></div>`;
+  }
   function renderSessions() {
     const q = $("sessionSearch").value.trim().toLowerCase();
     let list = S.sessions || [];
@@ -476,24 +490,50 @@
       $("sessions").innerHTML = `<p class="sessions-empty">${q ? "No chats match." : "Your chats will appear here."}</p>`;
       return;
     }
+    const pinned = pins.map((id) => list.find((s) => s.id === id)).filter(Boolean);
     let html = "", group = null;
-    for (const s of list) {
-      const g = dayGroup(s.updated || 0);
+    for (const s of [...pinned, ...list.filter((x) => !isPinned(x.id))]) {
+      const g = isPinned(s.id) ? "Pinned" : dayGroup(s.updated || 0);
       if (g !== group) { html += `<p class="group-label">${g}</p>`; group = g; }
-      const active = s.id === S.session.id ? " active" : "";
-      if (renaming === s.id) {
-        html += `<div class="session${active}" data-id="${esc(s.id)}"><input id="renameBox" value="${esc(s.title)}" aria-label="Chat name" maxlength="120"></div>`;
-        continue;
-      }
-      html += `<div class="session${active}" data-id="${esc(s.id)}">
-        <button class="session-btn" type="button" data-session="${esc(s.id)}" title="${esc(s.snippet || s.title)}">${highlightMatch(s.title, q)}</button>
-        <button class="session-more" type="button" data-more="${esc(s.id)}" aria-label="More for ${esc(s.title)}" aria-haspopup="menu">${icon("dots")}</button></div>`;
+      html += sessionRow(s, q, g);
     }
     $("sessions").innerHTML = html;
     const box = $("renameBox");
     if (box) { box.focus(); box.select(); }
   }
 
+  // ---- chats kept open as tabs, in the order they were opened (kept in this browser) ----
+  let tabs = store.get("aqua-tabs", []);
+  const MAX_TABS = 8;
+  function renderTabs() {
+    const known = new Map((S.sessions || []).map((x) => [x.id, x]));
+    const cur = S.session.id;
+    tabs = tabs.filter((id) => known.has(id));
+    if (known.has(cur) && !tabs.includes(cur)) tabs.push(cur);
+    while (tabs.length > MAX_TABS) tabs.splice(tabs.findIndex((id) => id !== cur), 1);
+    store.set("aqua-tabs", tabs);
+    const bar = $("chatTab").parentElement;
+    bar.querySelectorAll(".tab.extra").forEach((el) => el.remove());
+    const at = tabs.indexOf(cur);
+    $("chatTab").style.order = at < 0 ? tabs.length : at;
+    tabs.forEach((id, i) => {
+      if (id === cur) return;
+      const t = known.get(id).title;
+      const el = document.createElement("div");
+      el.className = "tab extra";
+      el.style.order = i;
+      el.dataset.tab = id;
+      el.title = t;
+      el.innerHTML = `${icon("chat")}<span class="tab-name">${esc(t)}</span><button class="tab-close" type="button" data-tab-close="${esc(id)}" aria-label="Close ${esc(t)}">${icon("x")}</button>`;
+      bar.insertBefore(el, $("panelTab"));
+    });
+  }
+  function closeTab(id) { tabs = tabs.filter((x) => x !== id); store.set("aqua-tabs", tabs); renderTabs(); }
+
+  function workText() {
+    const sec = Math.max(0, Math.floor((Date.now() - (turnStarted || Date.now())) / 1000));
+    return `Working… ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  }
   function updateDocTitle() {
     if (!S) return;
     const base = S.session.title ? `${S.session.title} · ${BRAND.name}` : BRAND.name;
@@ -505,7 +545,7 @@
     // The status bar carries the same news in colour: working, needs you, offline.
     const [state, text] = offline ? ["off", "Reconnecting…"]
       : (S.approvals || []).length ? ["ask", "Needs your OK"]
-      : S.running ? ["work", "Working…"] : ["idle", "Ready"];
+      : S.running ? ["work", workText()] : ["idle", "Ready"];
     $("statusBar").dataset.state = state;
     $("stateText").textContent = text;
   }
@@ -535,12 +575,21 @@
     input.placeholder = BRAND.placeholder || `Message ${BRAND.name}`;
     updateDocTitle();
     markRail();
+    renderTabs();
   }
 
   function setRunning(on) {
-    $("send").hidden = on;
     $("stop").hidden = !on;
+    $("progress").hidden = !on;
+    $("send").setAttribute("aria-label", on ? "Queue this message" : "Send");
+    $("send").title = on ? `Queue: sends when ${BRAND.name} finishes` : "Send";
+    setNote();
     updateDocTitle();
+  }
+  function setNote() {
+    const note = $("composerNote");
+    const running = S && S.running;
+    note.textContent = running ? "Enter queues your message, Esc stops the reply" : "Enter to send, Shift Enter for a new line, / for commands";
   }
 
   function renderAll() {
@@ -578,7 +627,9 @@
       enterQuiet = true;
       editing = -1;
     }
+    if (next.running && !turnStarted) turnStarted = Date.now();
     S = next;
+    loadDraft(S.session.id);
     renderAll();
     if (thread.querySelector(".welcome")) scroll.scrollTop = 0;
     else if (scrollDown) toBottom(true);
@@ -612,6 +663,7 @@
   const handlers = {
     turn_start(ev) {
       lastError = null;
+      stopAsked = false;
       turnStarted = Date.now();
       S.running = true;
       const last = lastItem();
@@ -677,6 +729,7 @@
       const long = Date.now() - turnStarted > 12000;
       if (document.hidden) doneUnseen = true;
       await refresh(true);
+      sendQueued();
       if (document.hidden && long) {
         const reply = [...S.items].reverse().find((it) => it.kind === "assistant");
         notify(lastError ? `${BRAND.name} hit a problem` : `${BRAND.name} finished`, lastError || (reply ? reply.text.replace(/[#*`>_~]/g, "").slice(0, 140) : "Your reply is ready."));
@@ -727,6 +780,7 @@
     if (!S || !S.running) return;
     const now = Date.now();
     thread.querySelectorAll("[data-start]").forEach((el) => { el.textContent = fmtDur((now - +el.dataset.start) / 1000); });
+    if (!offline && !(S.approvals || []).length) $("stateText").textContent = workText();
   }, 500);
 
   document.addEventListener("visibilitychange", () => {
@@ -757,10 +811,73 @@
     return text;
   }
 
+  // Drafts: what you typed stays with its chat, even after a reload.
+  const drafts = store.get("aqua-drafts", {});
+  let draftFor = null, draftTimer = 0;
+  function saveDraft() {
+    clearTimeout(draftTimer);
+    if (!draftFor) return;
+    if (input.value.trim()) {
+      delete drafts[draftFor];
+      drafts[draftFor] = input.value;  // newest last, so the oldest go first when trimming
+      const keys = Object.keys(drafts);
+      for (const k of keys.slice(0, Math.max(0, keys.length - 50))) delete drafts[k];
+    } else delete drafts[draftFor];
+    store.set("aqua-drafts", drafts);
+  }
+  function loadDraft(id) {
+    if (draftFor === id) return;
+    if (draftFor) saveDraft();
+    draftFor = id;
+    input.value = drafts[id] || "";
+    histIdx = -1;
+    autosize(); updateSend();
+  }
+
+  // Queue: what you send while it works goes out when the reply ends.
+  let queue = [];
+  let stopAsked = false;
+  function renderQueue() {
+    $("queue").innerHTML = queue.map((t, i) =>
+      `<div class="queued-msg"><b>Next</b><span title="Click to edit">${esc(t.replace(/\s+/g, " "))}</span><button class="icon-btn" type="button" data-unqueue="${i}" aria-label="Remove from the queue" title="Remove">${icon("x")}</button></div>`).join("");
+  }
+  function sendQueued() {
+    if (!queue.length || (S && S.running)) return;
+    if (stopAsked || lastError) {
+      // The reply didn't finish: hand the queued words back instead of sending them blind.
+      input.value = [...queue, input.value].filter((x) => x.trim()).join("\n\n");
+      queue = [];
+      renderQueue();
+      autosize(); updateSend(); saveDraft();
+      toast("Your queued message is back in the box. Send it when you're ready.");
+      stopAsked = false;
+      return;
+    }
+    const next = queue.shift();
+    renderQueue();
+    post(next);
+  }
+  $("queue").addEventListener("click", (e) => {
+    const rm = e.target.closest("[data-unqueue]");
+    const row = e.target.closest(".queued-msg");
+    if (!row) return;
+    const i = rm ? +rm.dataset.unqueue : [...$("queue").children].indexOf(row);
+    const [text] = queue.splice(i, 1);
+    renderQueue();
+    if (!rm) {
+      input.value = text + (input.value.trim() ? "\n\n" + input.value : "");
+      autosize(); updateSend(); saveDraft(); input.focus();
+    }
+  });
+  function stopReply() {
+    if (!S || !S.running) return;
+    stopAsked = true;
+    api("/api/stop", {}).catch((e) => toast(e.message));
+  }
+
   async function send(text) {
     text = (text ?? composeMessage()).trim();
     if (!text) return;
-    if (S && S.running) { toast(`${BRAND.name} is still working. Wait for it, or press Stop.`); return; }
     closeSuggest();
     if (input.value.trim()) {
       const typed = input.value.trim();
@@ -772,8 +889,13 @@
     input.value = "";
     attachments = [];
     renderAttachments();
-    autosize(); updateSend();
+    autosize(); updateSend(); saveDraft();
+    if (S && S.running) { queue.push(text); renderQueue(); return; }
+    await post(text);
+  }
+  async function post(text) {
     lastError = null;
+    turnStarted = Date.now();
     const opt = { kind: "user", text, optimistic: true };
     S.items.push(opt);
     S.running = true;
@@ -787,8 +909,8 @@
       S.running = false;
       setRunning(false);
       renderThread();
-      input.value = text;
-      autosize(); updateSend();
+      input.value = text + (input.value.trim() ? "\n\n" + input.value : "");
+      autosize(); updateSend(); saveDraft();
       toast(e.message);
     }
   }
@@ -819,7 +941,23 @@
   }
 
   $("composer").addEventListener("submit", (e) => { e.preventDefault(); send(); });
-  input.addEventListener("input", () => { autosize(); updateSend(); histIdx = -1; updateSuggest(); });
+  input.addEventListener("input", () => {
+    autosize(); updateSend(); histIdx = -1; updateSuggest();
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, 300);
+  });
+  window.addEventListener("pagehide", saveDraft);
+  // A long paste becomes an attachment, so the box stays readable.
+  let pasteN = 0;
+  input.addEventListener("paste", (e) => {
+    const text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+    const lines = text.split("\n").length;
+    if (text.length < 2500 && lines < 40) return;
+    e.preventDefault();
+    pasteN++;
+    attachments.push({ name: `pasted-${pasteN}.txt`, label: `Pasted text, ${lines} line${lines === 1 ? "" : "s"}`, text });
+    renderAttachments();
+  });
   input.addEventListener("click", updateSuggest);
   input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) closeSuggest(); }, 150));
   input.addEventListener("keydown", (e) => {
@@ -841,7 +979,7 @@
       autosize(); updateSend();
     }
   });
-  $("stop").addEventListener("click", () => api("/api/stop", {}).catch((e) => toast(e.message)));
+  $("stop").addEventListener("click", stopReply);
 
   // ---- slash commands and @helpers ----
   const SLASH = [
@@ -934,7 +1072,7 @@
   const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|log|json|jsonc|yaml|yml|toml|ini|cfg|conf|env|xml|html?|css|scss|js|mjs|cjs|jsx|ts|tsx|py|rb|php|java|kt|go|rs|c|h|cpp|hpp|cs|swift|sh|bash|zsh|ps1|bat|cmd|sql|r|lua|pl|vue|svelte|tex|rst|srt|gitignore|dockerfile)$/i;
   function renderAttachments() {
     $("attachments").innerHTML = attachments.map((a, i) =>
-      `<span class="chip" title="${esc(a.name)}">${icon("file")}<span>${esc(a.name)}</span><button type="button" data-unattach="${i}" aria-label="Remove ${esc(a.name)}">${icon("x")}</button></span>`).join("");
+      `<span class="chip" title="${esc(a.label || a.name)}">${icon("file")}<span>${esc(a.label || a.name)}</span><button type="button" data-unattach="${i}" aria-label="Remove ${esc(a.label || a.name)}">${icon("x")}</button></span>`).join("");
     updateSend();
   }
   async function addFiles(files) {
@@ -1008,11 +1146,19 @@
     const sug = t.closest(".suggestion");
     if (sug) { const s = BRAND.suggestions[+sug.dataset.n]; if (s) send(s.text); return; }
     const st = t.closest("[data-start]");
-    if (st) { if (st.dataset.start === "folder") openFolderPicker(); else openPanel(st.dataset.start); return; }
+    if (st) { const k = st.dataset.start; if (k === "folder") openFolderPicker(); else if (k === "keys") showShortcuts(); else openPanel(k); return; }
+    const fact = t.closest("[data-fact]");
+    if (fact) { if (fact.dataset.fact === "model") openModelMenu(fact); else setApprovals(S.config.approvals === "auto" ? "ask" : "auto"); return; }
     const op = t.closest("[data-open]");
     if (op) { openSession(op.dataset.open); return; }
     const dec = t.closest("[data-decision]");
     if (dec) { decide(dec.closest("[data-approval]"), dec.dataset.decision); return; }
+    if (t.closest("[data-wrap-code]")) {
+      const on = !thread.classList.contains("wrap-code");
+      thread.classList.toggle("wrap-code", on);
+      store.set("aqua-wrap", on);
+      return;
+    }
     const cc = t.closest("[data-copy-code]");
     if (cc) { copyText(cc.closest(".code").querySelector("pre").textContent, cc); return; }
     const co = t.closest("[data-copy-out]");
@@ -1158,6 +1304,7 @@
     } catch (e) { toast(e.message); }
   }
   async function openSession(id) {
+    if (panel) closePanel();
     if (id === S.session.id) { closeSide(); return; }
     try { await api("/api/resume", { id }); lastError = null; closeSide(); await refresh(true); }
     catch (err) { toast(err.message); }
@@ -1212,10 +1359,12 @@
     const more = e.target.closest("[data-more]");
     if (more) {
       const id = more.dataset.more;
-      openMenu(more, `<button class="menu-item" type="button" data-a="rename">${icon("edit")}Rename</button>
+      openMenu(more, `<button class="menu-item" type="button" data-a="pin">${icon("pin")}${isPinned(id) ? "Unpin" : "Pin to top"}</button>
+        <button class="menu-item" type="button" data-a="rename">${icon("edit")}Rename</button>
         <button class="menu-item" type="button" data-a="export">${icon("download")}Export as Markdown</button><hr>
         <button class="menu-item danger" type="button" data-a="delete">${icon("trash")}Delete</button>`, (b) => {
-        if (b.dataset.a === "rename") startRename(id);
+        if (b.dataset.a === "pin") togglePin(id);
+        else if (b.dataset.a === "rename") startRename(id);
         else if (b.dataset.a === "export") exportChat(id);
         else deleteSession(id);
       });
@@ -1265,6 +1414,63 @@
     });
   });
   $("exportBtn").addEventListener("click", () => exportChat());
+
+  // Chat tabs: click to switch, × or a middle click to close.
+  const tabbar = $("chatTab").parentElement;
+  tabbar.addEventListener("click", (e) => {
+    const x = e.target.closest("[data-tab-close]");
+    if (x) { e.stopPropagation(); closeTab(x.dataset.tabClose); return; }
+    const t = e.target.closest(".tab.extra");
+    if (t) openSession(t.dataset.tab);
+  });
+  tabbar.addEventListener("auxclick", (e) => {
+    const t = e.target.closest(".tab.extra");
+    if (t && e.button === 1) { e.preventDefault(); closeTab(t.dataset.tab); }
+  });
+  tabbar.addEventListener("mousedown", (e) => { if (e.button === 1 && e.target.closest(".tab.extra")) e.preventDefault(); });
+
+  // The chat list can be dragged wider or narrower; double-click puts it back.
+  const resizer = $("sideResize");
+  const SIDE_MIN = 200, SIDE_MAX = 440;
+  function setSideW(w, keep) {
+    w = Math.round(Math.max(SIDE_MIN, Math.min(SIDE_MAX, w)));
+    document.documentElement.style.setProperty("--side-w", `${w}px`);
+    resizer.setAttribute("aria-valuenow", String(w));
+    if (keep) store.set("aqua-side-w", w);
+  }
+  resizer.setAttribute("aria-valuemin", String(SIDE_MIN));
+  resizer.setAttribute("aria-valuemax", String(SIDE_MAX));
+  resizer.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX, startW = $("side").getBoundingClientRect().width;
+    resizer.setPointerCapture(e.pointerId);
+    resizer.classList.add("dragging");
+    document.documentElement.classList.add("resizing");
+    const move = (ev) => setSideW(startW + ev.clientX - startX);
+    const up = (ev) => {
+      resizer.removeEventListener("pointermove", move);
+      resizer.classList.remove("dragging");
+      document.documentElement.classList.remove("resizing");
+      const w = startW + ev.clientX - startX;
+      if (Math.abs(ev.clientX - startX) < 3) { setSideW(startW); return; }  // a click, not a drag
+      if (w < SIDE_MIN - 60) { setSideW(startW); toggleSidebar(); return; }  // dragged nearly shut: hide it
+      setSideW(w, true);
+    };
+    resizer.addEventListener("pointermove", move);
+    resizer.addEventListener("pointerup", up, { once: true });
+    resizer.addEventListener("pointercancel", up, { once: true });
+  });
+  resizer.addEventListener("dblclick", resetSideW);
+  resizer.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    setSideW($("side").getBoundingClientRect().width + (e.key === "ArrowRight" ? 16 : -16), true);
+  });
+  function resetSideW() {
+    document.documentElement.style.removeProperty("--side-w");
+    try { localStorage.removeItem("aqua-side-w"); } catch { /* storage blocked */ }
+  }
 
   // =====================================================================
   // Sidebar, theme
@@ -1481,11 +1687,26 @@
       { label: "Show or hide sidebar", icon: "sidebar", keys: `${MOD} B`, run: toggleSidebar },
       { label: "Keyboard shortcuts", icon: "keyboard", keys: "?", run: showShortcuts },
     ];
+    const hasSteps = !!thread.querySelector("details.tool");
+    const reply = [...(S.items || [])].reverse().find((it) => it.kind === "assistant" && !it.live && it.text);
+    if (S.running) list.unshift({ label: "Stop the reply", icon: "stop", keys: "Esc", run: stopReply });
+    if (reply) list.splice(5, 0, { label: "Copy last reply", icon: "copy", run: () => copyText(reply.text) });
+    if (hasSteps) list.push(
+      { label: "Expand all steps", icon: "unfold", run: () => foldSteps(true) },
+      { label: "Collapse all steps", icon: "fold", run: () => foldSteps(false) });
+    list.push(
+      { label: "Wrap long lines in code", icon: "wrap", side: thread.classList.contains("wrap-code") ? "on" : "", run: () => { const on = !thread.classList.contains("wrap-code"); thread.classList.toggle("wrap-code", on); store.set("aqua-wrap", on); } },
+      { label: "Reset chat list width", icon: "sidebar", run: resetSideW });
+    if (tabs.filter((id) => id !== S.session.id).length) list.push({ label: "Close other chat tabs", icon: "x", run: () => { tabs = tabs.filter((id) => id === S.session.id); store.set("aqua-tabs", tabs); renderTabs(); } });
     if (saved()) {
       list.splice(4, 0, { label: "Rename chat", icon: "edit", run: () => $("chatTitle").click() });
+      list.splice(5, 0, { label: isPinned(S.session.id) ? "Unpin this chat" : "Pin this chat", icon: "pin", run: () => togglePin(S.session.id) });
       list.push({ label: "Delete this chat", icon: "trash", danger: true, run: () => deleteSession(S.session.id) });
     }
     return list;
+  }
+  function foldSteps(open) {
+    thread.querySelectorAll("details.tool").forEach((d) => { d.open = open; if (d.dataset.key) openState.set(d.dataset.key, open); });
   }
   function openPalette() {
     const el = openModal({
@@ -1540,7 +1761,10 @@
       ["↑ / ↓", "Previous messages you sent (in an empty box)"],
       ["/", "Quick actions"], ["@", "Hand part of the job to a helper"],
       ["Y / A / N", "Allow, allow everything, or refuse a request"],
-      ["Esc", "Close a menu or panel"],
+      ["Enter while it works", "Queue a message for when it finishes"],
+      ["Esc", "Close a menu or panel, or stop the reply"],
+      [`${ALT} ↑ / ${ALT} ↓`, "Previous or next chat"],
+      ["Middle click", "Close a chat tab"],
     ];
     openModal({
       title: "Keyboard shortcuts",
@@ -1562,6 +1786,16 @@
       if (modal) { closeModal(); return; }
       if (!$("panel").hidden) { closePanel(); return; }
       if (app.classList.contains("side-open")) { closeSide(); return; }
+      if (S && S.running) { e.preventDefault(); stopReply(); }
+      return;
+    }
+    if (!modal && e.altKey && !mod && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !(IS_MAC && typingIn(document.activeElement))) {
+      const ids = [...$("sessions").querySelectorAll("[data-session]")].map((b) => b.dataset.session);
+      if (!ids.length) return;
+      e.preventDefault();
+      const i = ids.indexOf(S.session.id);
+      const next = i < 0 ? ids[0] : ids[(i + (e.key === "ArrowDown" ? 1 : ids.length - 1)) % ids.length];
+      openSession(next);
       return;
     }
     if (modal || mod || e.altKey) return;
@@ -1952,6 +2186,7 @@
   // Start
   // =====================================================================
   $("paletteKbd").textContent = `${MOD} K`;
+  thread.classList.toggle("wrap-code", store.get("aqua-wrap", false));
   $("newChatKbd").textContent = IS_MAC ? "⌥ N" : "Alt N";
   input.placeholder = BRAND.placeholder || `Message ${BRAND.name}`;
   document.title = BRAND.name;

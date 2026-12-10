@@ -145,6 +145,65 @@ def test_console_layout(web):
     assert 'dataset.theme = "dark"' in theme and '"system"' in theme
 
 
+def _run_theme_js(stored):
+    """Run theme.js the way the browser does, with the given localStorage, and return what it set."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    src = (Path(__file__).parent.parent / "aqua" / "web" / "static" / "theme.js").read_text()
+    harness = (
+        "const store = " + json.dumps(stored) + ";\n"
+        "const props = {};\n"
+        "globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null) };\n"
+        "globalThis.document = { documentElement: { dataset: {}, style: { setProperty: (k, v) => { props[k] = v; } } } };\n"
+        + src
+        + "\nconsole.log(JSON.stringify({ data: document.documentElement.dataset, props }));\n"
+    )
+    out = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30, check=True).stdout
+    return json.loads(out)
+
+
+def test_theme_script_reads_saved_values():
+    """The app saves settings as JSON (with quotes); the early script must still read them."""
+    assert _run_theme_js({})["data"] == {"theme": "dark"}
+    assert _run_theme_js({"aqua-theme": '"light"'})["data"]["theme"] == "light"
+    assert _run_theme_js({"aqua-theme": "light"})["data"]["theme"] == "light"
+    assert "theme" not in _run_theme_js({"aqua-theme": '"system"'})["data"]
+    collapsed = _run_theme_js({"aqua-side": '"collapsed"', "aqua-side-w": "320"})
+    assert collapsed["data"]["side"] == "collapsed"
+    assert collapsed["props"] == {"--side-w": "320px"}
+    assert _run_theme_js({"aqua-side-w": "9000"})["props"] == {}  # out of range: ignored
+
+
+def test_everyday_conveniences(web):
+    """Drafts, a queue while it works, pinned chats, chat tabs, a resizable list, long pastes, code wrap."""
+    client, _, _ = web
+    html = client.call("GET", "/", token=None)[2].decode()
+    js = client.call("GET", "/app.js", token=None)[2].decode()
+    md = client.call("GET", "/markdown.js", token=None)[2].decode()
+    css = client.call("GET", "/app.css", token=None)[2].decode()
+    for part in ('id="queue"', 'id="progress"', 'id="sideResize"', 'role="separator"'):
+        assert part in html, part
+    # Each is kept in this browser under its own key.
+    for key in ("aqua-drafts", "aqua-pins", "aqua-tabs", "aqua-side-w", "aqua-wrap"):
+        assert f'"{key}"' in js, key
+    # Sending while it works queues the message instead of refusing it.
+    send = js.split("async function send(text)", 1)[1].split("async function post(text)", 1)[0]
+    assert "queue.push(text)" in send and "is still working" not in js
+    assert "sendQueued()" in js.split("async turn_end(ev)", 1)[1].split("},", 1)[0]
+    # Esc stops a running reply once nothing else is open; long pastes become attachments.
+    assert "stopReply()" in js.split('if (e.key === "Escape") {', 1)[1].split("return;\n    }", 1)[0] + "stopReply()"
+    assert 'addEventListener("paste"' in js
+    assert "data-wrap-code" in md and ".wrap-code .code pre" in css
+
+
 def test_partial_brand_keeps_working(web):
     """A brand.css that only sets --brand still has every other colour, in light and dark."""
     from pathlib import Path

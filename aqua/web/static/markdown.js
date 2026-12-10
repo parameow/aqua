@@ -3,6 +3,7 @@
 (() => {
   "use strict";
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const WRAP_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h13a3 3 0 0 1 0 6h-4M4 18h5"/><path d="m15 16-2 2 2 2"/></svg>';
   const COPY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
 
   // ---------------- syntax highlighting ----------------
@@ -181,7 +182,7 @@
     const body = isDiff
       ? `<pre><code>${code.split("\n").map((l) => `<span class="dl ${diffKind(l, true)}">${esc(l)}</span>`).join("\n")}</code></pre>`
       : `<pre><code>${highlight(code, lang)}</code></pre>`;
-    return `<div class="code"><div class="code-head"><span>${esc(label)}</span><button class="copy" type="button" data-copy-code>${COPY_ICON}<span>Copy</span></button></div>${body}</div>`;
+    return `<div class="code"><div class="code-head"><span>${esc(label)}</span><span class="code-tools"><button class="copy" type="button" data-wrap-code title="Wrap long lines in every code block">${WRAP_ICON}<span>Wrap</span></button><button class="copy" type="button" data-copy-code>${COPY_ICON}<span>Copy</span></button></span></div>${body}</div>`;
   }
 
   function parseList(lines, i) {
