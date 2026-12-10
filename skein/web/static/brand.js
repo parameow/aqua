@@ -1,9 +1,9 @@
-// aqua brand: the name and words the app window uses. Override by putting
-// your own brand.js in ~/.aqua/brand/.
+// Skein brand: the name and words the app window uses. Override by putting
+// your own brand.js in ~/.skein/brand/.
 window.BRAND = {
-  name: "aqua",
+  name: "Skein",
   tagline: "Your agent, on your computer.",
-  placeholder: "Message aqua",
+  placeholder: "Message Skein",
   prompt: "What should we get done?",
   suggestions: [
     {

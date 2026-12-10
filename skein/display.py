@@ -91,19 +91,29 @@ def _result_text(content: Any) -> str:
     return "\n".join(parts)
 
 
-def display_items(messages: list[dict], times: dict | None = None) -> list[dict]:
+def display_items(
+    messages: list[dict],
+    times: dict | None = None,
+    thinking: dict | None = None,
+    undo: dict | None = None,
+) -> list[dict]:
     """Convert a saved conversation into a flat list of items to show.
 
     kinds: user, assistant (markdown text), tool (a call with its result), web (a
-    server-side web search or fetch)."""
+    server-side web search or fetch), notice (something the app told the model).
+    thinking: reasoning by assistant message index; undo: tool id -> "ready" | "reverted"."""
+    from .session import is_note
+
     items: list[dict] = []
     tools: dict[str, dict] = {}
-    for m in messages:
+    for index, m in enumerate(messages):
         role, content = m.get("role"), m.get("content")
         if role == "user":
             if isinstance(content, str):
-                items.append({"kind": "user", "text": content})
+                items.append({"kind": "user", "text": content, "msg": index})
                 continue
+            images = sum(1 for b in content or [] if b.get("type") == "image")
+            texts = []
             for b in content or []:
                 if b.get("type") == "tool_result":
                     item = tools.get(b.get("tool_use_id", ""))
@@ -111,29 +121,43 @@ def display_items(messages: list[dict], times: dict | None = None) -> list[dict]
                         item["output"] = _result_text(b.get("content"))
                         item["is_error"] = bool(b.get("is_error"))
                         item["status"] = "error" if item["is_error"] else "done"
+                elif is_note(b):
+                    items.append({"kind": "notice", "message": b["text"].split(": ", 1)[-1].rstrip(")")})
                 elif b.get("type") == "text":
-                    items.append({"kind": "user", "text": b.get("text", "")})
+                    texts.append(b.get("text", ""))
+            if texts or images:
+                items.append({"kind": "user", "text": "\n".join(texts), "msg": index, "images": images})
         elif role == "assistant":
             blocks = content if isinstance(content, list) else [{"type": "text", "text": content or ""}]
+            thought = (thinking or {}).get(str(index), "")
             for b in blocks:
                 btype = b.get("type")
-                if btype == "text" and b.get("text", "").strip():
-                    if items and items[-1]["kind"] == "assistant":
+                if btype == "thinking" and str(b.get("thinking") or "").strip():
+                    thought = (thought + "\n\n" + b["thinking"]).strip()
+                elif btype == "text" and b.get("text", "").strip():
+                    if items and items[-1]["kind"] == "assistant" and not thought:
                         items[-1]["text"] += "\n\n" + b["text"]
                     else:
-                        items.append({"kind": "assistant", "text": b["text"]})
+                        items.append({"kind": "assistant", "text": b["text"], **({"thinking": thought} if thought else {})})
+                        thought = ""
                 elif btype == "tool_use":
+                    if thought:  # reasoning before a step: keep it with a (textless) reply
+                        items.append({"kind": "assistant", "text": "", "thinking": thought})
+                        thought = ""
+                    tid = b.get("id", "")
                     item = {
                         "kind": "tool",
-                        "id": b.get("id", ""),
+                        "id": tid,
                         "name": b.get("name", ""),
                         "summary": summarize_args(b.get("name", ""), b.get("input") or {}),
                         "output": "",
                         "is_error": False,
                         "status": "pending",
                         "meta": tool_meta(b.get("name", ""), b.get("input") or {}),
-                        "elapsed": (times or {}).get(b.get("id", "")),
+                        "elapsed": (times or {}).get(tid),
                     }
+                    if (undo or {}).get(tid):
+                        item["undo"] = undo[tid]
                     tools[item["id"]] = item
                     items.append(item)
                 elif btype == "server_tool_use":
@@ -144,6 +168,8 @@ def display_items(messages: list[dict], times: dict | None = None) -> list[dict]
                             "summary": summarize_args(b.get("name", ""), b.get("input") or {}),
                         }
                     )
+            if thought:
+                items.append({"kind": "assistant", "text": "", "thinking": thought})
     return items
 
 
@@ -161,18 +187,22 @@ def export_filename(title: str) -> str:
     return (slug or "chat") + ".md"
 
 
-def export_markdown(title: str, messages: list[dict], assistant: str = "aqua", model: str = "") -> str:
+def export_markdown(title: str, messages: list[dict], assistant: str = "Skein", model: str = "") -> str:
     """The conversation as a Markdown document, with one line per tool call."""
     today = datetime.date.today().isoformat()
     lines = [f"# {title or 'Chat'}", "", f"_Exported from {assistant} on {today}" + (f" · {model}_" if model else "_"), ""]
     speaker, in_tools = None, False
     for item in display_items(messages):
         kind = item["kind"]
+        if kind == "notice" or (kind == "assistant" and not item["text"].strip()):
+            continue
         if in_tools and kind in ("user", "assistant"):
             lines.append("")
             in_tools = False
         if kind == "user":
-            lines += ["## You", "", item["text"].strip(), ""]
+            pics = item.get("images") or 0
+            note = [f"_({pics} image{'s' if pics != 1 else ''} attached)_", ""] if pics else []
+            lines += ["## You", "", *note, *([item["text"].strip(), ""] if item["text"].strip() else [])]
             speaker = "user"
             continue
         if speaker != "assistant":

@@ -3,24 +3,27 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "aqua-agent"
+name = "skein-agent"
 version = "0.1.0"
 description = "A personal AI agent that lives in your terminal, remembers you, and learns reusable skills."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["anthropic>=2.19"]
 
+[project.urls]
+Homepage = "https://github.com/parameow/skein"
+
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 
 [project.scripts]
-aqua = "aqua.cli:main"
+skein = "skein.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["aqua*"]
+include = ["skein*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
 [tool.setuptools.package-data]
-"aqua.web" = ["static/*"]
+"skein.web" = ["static/*"]

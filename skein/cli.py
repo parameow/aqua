@@ -57,8 +57,8 @@ Commands:
   /new               start a fresh session
   /sessions          list recent sessions
   /resume <id>       resume a session (id from /sessions)
-  /memory            show what aqua remembers
-  /skills            list aqua's skills
+  /memory            show what Skein remembers
+  /skills            list Skein's skills
   /auto              toggle asking before commands and file writes
   /thinking          toggle showing Claude's reasoning summaries (from the next session)
   /usage             token usage this session
@@ -137,7 +137,7 @@ def _print_credentials_help() -> None:
 
 
 def _run_turn(agent, text: str) -> bool:
-    """Run one user message. Returns False if aqua should exit."""
+    """Run one user message. Returns False if Skein should exit."""
     try:
         agent.run(text)
         agent.ui.block_end()
@@ -209,7 +209,7 @@ def _handle_command(line: str, agent, config: Config, client, ui):
     elif cmd == "/skills":
         skills = agent.skills.list()
         if not skills:
-            print(dim("No skills yet. aqua writes them as it learns how to do things."))
+            print(dim("No skills yet. Skein writes them as it learns how to do things."))
         for s in skills:
             print(f"  {cyan(s.name)}  {s.description}")
     elif cmd == "/auto":
@@ -236,7 +236,7 @@ def interactive(agent, config: Config, client, ui) -> None:
             readline.read_history_file(hist)
         except OSError:
             pass
-    print(cyan(f"aqua {__version__}") + dim(f"  ·  {config.active_model}  ·  {agent.cwd}  ·  /help for commands"))
+    print(cyan(f"Skein {__version__}") + dim(f"  ·  {config.active_model}  ·  {agent.cwd}  ·  /help for commands"))
     try:
         while True:
             try:
@@ -266,7 +266,7 @@ def interactive(agent, config: Config, client, ui) -> None:
 
 
 def team_main(args: list[str]) -> int:
-    """`aqua team`: which helper agents are installed. `aqua team test <name>`: try one."""
+    """`skein team`: which helper agents are installed. `skein team test <name>`: try one."""
     from . import team
 
     config = Config.load()
@@ -282,16 +282,16 @@ def team_main(args: list[str]) -> int:
         except team.HelperError as e:
             print(red(str(e)))
             return 1
-    print("aqua's team: AI agents aqua can hand work to.\n")
+    print("Skein's team: AI agents Skein can hand work to.\n")
     for h in team.status(config):
         mark = cyan("installed") if h["installed"] else yellow("not installed")
         exp = dim(" (experimental)") if h["experimental"] else ""
         print(f"  {h['key']:<12} {h['name']} ({h['product']}, {h['maker']}): {mark}{exp}")
         if h["installed"]:
-            print(dim(f"               sign in once with: {h['login']}    test: aqua team test {h['key']}"))
+            print(dim(f"               sign in once with: {h['login']}    test: skein team test {h['key']}"))
         else:
             print(dim(f"               needs {h['account']}. Install: {h['install']}"))
-    print(dim("\nOr add them from the Team panel in the app (aqua ui)."))
+    print(dim("\nOr add them from the Team panel in the app (skein ui)."))
     return 0
 
 
@@ -303,8 +303,8 @@ def main(argv: list[str] | None = None) -> int:
         return ui_main(argv[1:])
     if argv == ["team"] or (len(argv) == 3 and argv[:2] == ["team", "test"]):
         return team_main(argv[1:])
-    parser = argparse.ArgumentParser(prog="aqua", description="A personal AI agent for your terminal.")
-    parser.add_argument("prompt", nargs="*", help="Run this one request and exit. `aqua ui` opens the app window.")
+    parser = argparse.ArgumentParser(prog="skein", description="A personal AI agent for your terminal.")
+    parser.add_argument("prompt", nargs="*", help="Run this one request and exit. `skein ui` opens the app window.")
     parser.add_argument("-c", "--continue", dest="cont", action="store_true", help="Resume the latest session.")
     parser.add_argument("-r", "--resume", metavar="ID", help="Resume a session by id.")
     parser.add_argument("--ollama", action="store_true", help="Use a free local model through Ollama.")
@@ -312,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-m", "--model", help="Model to use, e.g. claude-opus-5-5, or qwen3:8b with Ollama.")
     parser.add_argument("--yolo", action="store_true", help="Don't ask before commands and file writes.")
     parser.add_argument("--no-web", action="store_true", help="Turn off web search and fetch.")
-    parser.add_argument("--version", action="version", version=f"aqua {__version__}")
+    parser.add_argument("--version", action="version", version=f"Skein {__version__}")
     args = parser.parse_args(argv)
 
     config = Config.load()

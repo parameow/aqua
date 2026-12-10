@@ -1,20 +1,20 @@
-# aqua installer for Windows.
+# Skein installer for Windows.
 #
 # Run in PowerShell:
-#   irm https://raw.githubusercontent.com/parameow/aqua/claude/aqua-agent-v1/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/parameow/skein/main/install.ps1 | iex
 #
-# It installs Python if needed, downloads aqua to %USERPROFILE%\aqua, sets it up and
-# adds the `aqua` command to your PATH. Then it sets up the model: by default a free
+# It installs Python if needed, downloads Skein to %USERPROFILE%\skein, sets it up and
+# adds the `skein` command to your PATH. Then it sets up the model: by default a free
 # local one through Ollama (installed and downloaded for you), or Claude with an API key.
-# Run it again any time to update aqua.
+# Run it again any time to update Skein.
 
-function Install-Aqua {
+function Install-Skein {
     # Not "Stop": in Windows PowerShell 5.1 that turns harmless stderr output from
     # python/pip into fatal errors. Cmdlets that must succeed use -ErrorAction Stop.
     $ErrorActionPreference = "Continue"
     $ProgressPreference = "SilentlyContinue"   # makes downloads much faster
-    $Branch = "claude/aqua-agent-v1"
-    $Root = Join-Path $env:USERPROFILE "aqua"
+    $Branch = "main"
+    $Root = Join-Path $env:USERPROFILE "skein"
     $App = Join-Path $Root "app"
     $Venv = Join-Path $Root "venv"
     $Bin = Join-Path $Root "bin"
@@ -47,23 +47,23 @@ function Install-Aqua {
         return $null
     }
 
-    # Writes provider (and optionally ollama_model) into %USERPROFILE%\.aqua\config.json.
-    function Stop-Aqua {
-        # Every aqua process runs from (or is started with) a file inside $Venv.
+    # Writes provider (and optionally ollama_model) into %USERPROFILE%\.skein\config.json.
+    function Stop-Skein {
+        # Every Skein process runs from (or is started with) a file inside $Venv.
         $mine = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
             $_.ProcessId -ne $PID -and (
                 ("$($_.ExecutablePath)" -like "$Venv\*") -or ("$($_.CommandLine)" -like "*$Venv\*"))
         })
         if ($mine.Count -eq 0) { return }
-        Say "Closing aqua so it can be updated..."
+        Say "Closing Skein so it can be updated..."
         foreach ($p in $mine) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
         Start-Sleep -Seconds 2
     }
 
-    function Set-AquaProvider($provider, $ollamaModel) {
-        $aquaHome = if ($env:AQUA_HOME) { $env:AQUA_HOME } else { Join-Path $env:USERPROFILE ".aqua" }
-        New-Item -ItemType Directory -Force -Path $aquaHome | Out-Null
-        $cfgPath = Join-Path $aquaHome "config.json"
+    function Set-SkeinProvider($provider, $ollamaModel) {
+        $skeinHome = if ($env:SKEIN_HOME) { $env:SKEIN_HOME } elseif ($env:AQUA_HOME) { $env:AQUA_HOME } else { Join-Path $env:USERPROFILE ".skein" }
+        New-Item -ItemType Directory -Force -Path $skeinHome | Out-Null
+        $cfgPath = Join-Path $skeinHome "config.json"
         $cfg = [pscustomobject]@{}
         if (Test-Path $cfgPath) {
             try { $cfg = Get-Content $cfgPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $cfg = [pscustomobject]@{} }
@@ -73,6 +73,51 @@ function Install-Aqua {
         if ($ollamaModel) { $cfg | Add-Member -NotePropertyName ollama_model -NotePropertyValue $ollamaModel -Force }
         $json = $cfg | ConvertTo-Json
         [IO.File]::WriteAllText($cfgPath, $json, (New-Object Text.UTF8Encoding $false))
+    }
+
+    # Skein used to be called aqua. Close the old version, remove its program files and
+    # shortcuts, and move your memory, skills and chats from .aqua to .skein.
+    function Move-FromAqua {
+        $OldRoot = Join-Path $env:USERPROFILE "aqua"
+        $OldVenv = Join-Path $OldRoot "venv"
+        $OldData = Join-Path $env:USERPROFILE ".aqua"
+        $NewData = Join-Path $env:USERPROFILE ".skein"
+        if (-not (Test-Path $OldRoot) -and -not (Test-Path $OldData)) { return }
+        Say "Moving over from aqua (Skein's old name)..."
+        $old = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+            $_.ProcessId -ne $PID -and (
+                ("$($_.ExecutablePath)" -like "$OldVenv\*") -or ("$($_.CommandLine)" -like "*$OldVenv\*"))
+        })
+        foreach ($p in $old) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+        if ($old.Count -gt 0) { Start-Sleep -Seconds 2 }
+
+        if ((Test-Path $OldData) -and -not (Test-Path $NewData) -and -not $env:SKEIN_HOME -and -not $env:AQUA_HOME) {
+            try {
+                Move-Item $OldData $NewData -ErrorAction Stop
+                Say "Your memory, skills and chats are now in $NewData"
+            } catch {
+                Write-Host "Couldn't move $OldData yet; Skein will move it the first time it starts." -ForegroundColor Yellow
+            }
+        }
+
+        foreach ($dir in @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs"))) {
+            if ($dir) { Remove-Item (Join-Path $dir "aqua.lnk") -Force -ErrorAction SilentlyContinue }
+        }
+        $OldBin = Join-Path $OldRoot "bin"
+        $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+        if ($userPath -and (($userPath -split ";") -contains $OldBin)) {
+            $kept = ($userPath -split ";" | Where-Object { $_ -and $_ -ne $OldBin }) -join ";"
+            [Environment]::SetEnvironmentVariable("Path", $kept, "User")
+        }
+        $env:Path = ($env:Path -split ";" | Where-Object { $_ -and $_ -ne $OldBin }) -join ";"
+        # Only the parts the old installer made; anything else you put there stays.
+        foreach ($name in @("app", "venv", "bin", "aqua.ico")) {
+            $item = Join-Path $OldRoot $name
+            if (Test-Path $item) { Remove-Item $item -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+        if ((Test-Path $OldRoot) -and -not (Get-ChildItem $OldRoot -Force -ErrorAction SilentlyContinue)) {
+            Remove-Item $OldRoot -Force -ErrorAction SilentlyContinue
+        }
     }
 
     function Find-Ollama {
@@ -131,15 +176,15 @@ function Install-Aqua {
         $ramGB = 0
         try { $ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory / 1GB) } catch {}
         $model = if ($ramGB -gt 0 -and $ramGB -lt 12) { "qwen3:4b" } else { "qwen3:8b" }
-        if ($ramGB -gt 0) { Say "This PC has about $ramGB GB of memory, so aqua will use $model." }
+        if ($ramGB -gt 0) { Say "This PC has about $ramGB GB of memory, so Skein will use $model." }
         Say "Downloading $model (a few GB; this is the slow part)..."
         & $ollama pull $model | Out-Host
         if ($LASTEXITCODE -ne 0) {
             Fail "Downloading the model failed. Check your internet connection and run this installer again."
             return $false
         }
-        Set-AquaProvider "ollama" $model
-        Say "aqua is set to use $model through Ollama."
+        Set-SkeinProvider "ollama" $model
+        Say "skein is set to use $model through Ollama."
         return $true
     }
 
@@ -152,7 +197,7 @@ function Install-Aqua {
             return
         }
         Write-Host ""
-        Write-Host "aqua needs an Anthropic API key. Create one at https://platform.claude.com (API keys)."
+        Write-Host "skein needs an Anthropic API key. Create one at https://platform.claude.com (API keys)."
         Write-Host "The key is saved to your Windows user account so you only enter it once."
         $secure = Read-Host "Paste your API key (it starts with sk-ant-) and press Enter" -AsSecureString
         $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
@@ -169,7 +214,7 @@ function Install-Aqua {
     }
 
     Write-Host ""
-    Write-Host "Installing aqua" -ForegroundColor Cyan
+    Write-Host "Installing Skein" -ForegroundColor Cyan
     Write-Host ""
 
     # 1. Python
@@ -191,15 +236,16 @@ function Install-Aqua {
     }
     Say "Using Python: $Python"
 
-    # 2. Close any aqua that is still running: Windows can't replace a program while it runs
-    Stop-Aqua
+    # 2. Close any Skein that is still running: Windows can't replace a program while it runs
+    Stop-Skein
+    Move-FromAqua
 
-    Say "Downloading aqua..."
-    $zip = Join-Path $env:TEMP "aqua-download.zip"
-    $unzip = Join-Path $env:TEMP "aqua-download"
+    Say "Downloading Skein..."
+    $zip = Join-Path $env:TEMP "skein-download.zip"
+    $unzip = Join-Path $env:TEMP "skein-download"
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/parameow/aqua/archive/refs/heads/$Branch.zip" -OutFile $zip -ErrorAction Stop
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/parameow/skein/archive/refs/heads/$Branch.zip" -OutFile $zip -ErrorAction Stop
         if (Test-Path $unzip) { Remove-Item $unzip -Recurse -Force -ErrorAction Stop }
         Expand-Archive -Path $zip -DestinationPath $unzip -Force -ErrorAction Stop
         $src = Get-ChildItem $unzip -Directory | Select-Object -First 1
@@ -207,8 +253,8 @@ function Install-Aqua {
         if (Test-Path $App) { Remove-Item $App -Recurse -Force -ErrorAction Stop }
         Move-Item $src.FullName $App -ErrorAction Stop
     } catch {
-        Fail "Downloading aqua failed: $($_.Exception.Message)"
-        Write-Host "If aqua is running in another window, close it and run the installer again."
+        Fail "Downloading Skein failed: $($_.Exception.Message)"
+        Write-Host "If Skein is running in another window, close it and run the installer again."
         return
     }
     Remove-Item $zip, $unzip -Recurse -Force -ErrorAction SilentlyContinue
@@ -216,29 +262,29 @@ function Install-Aqua {
     # 3. Install into its own Python environment
     $VenvPython = Join-Path $Venv "Scripts\python.exe"
     if (-not (Test-Path $VenvPython)) {
-        Say "Creating a Python environment for aqua..."
+        Say "Creating a Python environment for Skein..."
         & $Python -m venv $Venv
         if ($LASTEXITCODE -ne 0) { Fail "Couldn't create the Python environment."; return }
     }
-    Say "Installing aqua and its dependencies..."
+    Say "Installing Skein and its dependencies..."
     & $VenvPython -m pip install --quiet --disable-pip-version-check $App
     if ($LASTEXITCODE -ne 0) {
-        # Usually a file still in use; close aqua again and retry once.
-        Stop-Aqua
+        # Usually a file still in use; close Skein again and retry once.
+        Stop-Skein
         & $VenvPython -m pip install --quiet --disable-pip-version-check $App
     }
     if ($LASTEXITCODE -ne 0) {
         Fail "pip install failed (see the messages above)."
-        Write-Host "Close every aqua window, then run the installer again."
+        Write-Host "Close every Skein window, then run the installer again."
         return
     }
     & $VenvPython -m pip install --quiet --disable-pip-version-check --force-reinstall --no-deps $App
     if ($LASTEXITCODE -ne 0) { Fail "pip install failed (see the messages above)."; return }
 
-    # 4. The `aqua` command
+    # 4. The `skein` command
     New-Item -ItemType Directory -Force -Path $Bin | Out-Null
     # Relative path, so the file stays plain ASCII whatever the user's folder is called.
-    Set-Content -Path (Join-Path $Bin "aqua.cmd") -Value "@echo off`r`n`"%~dp0..\venv\Scripts\aqua.exe`" %*" -Encoding ASCII
+    Set-Content -Path (Join-Path $Bin "skein.cmd") -Value "@echo off`r`n`"%~dp0..\venv\Scripts\skein.exe`" %*" -Encoding ASCII
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if (-not $userPath) { $userPath = "" }
     if (($userPath -split ";") -notcontains $Bin) {
@@ -247,54 +293,54 @@ function Install-Aqua {
     }
     if (($env:Path -split ";") -notcontains $Bin) { $env:Path = "$env:Path;$Bin" }
 
-    # 5. Choose how aqua thinks: a free local model (Ollama) or Claude (paid API)
+    # 5. Choose how Skein thinks: a free local model (Ollama) or Claude (paid API)
     Write-Host ""
-    Write-Host "How should aqua run?"
+    Write-Host "How should Skein run?"
     Write-Host "  1) Free, on this PC, with Ollama (no account or API key needed)"
     Write-Host "  2) Claude, through the Anthropic API (smarter, but pay-as-you-go)"
     $choice = Read-Host "Type 1 or 2 and press Enter (just Enter = 1)"
     if ("$choice".Trim() -eq "2") {
-        Set-AquaProvider "anthropic" $null
+        Set-SkeinProvider "anthropic" $null
         Setup-ApiKey
     } else {
         if (-not (Setup-Ollama)) { return }
     }
 
-    # 6. Desktop and Start menu shortcuts that open the aqua app window
-    $AquaExe = Join-Path $Venv "Scripts\aqua.exe"
-    $Icon = Join-Path $Root "aqua.ico"
-    Copy-Item (Join-Path $App "aqua\web\static\aqua.ico") $Icon -Force -ErrorAction SilentlyContinue
+    # 6. Desktop and Start menu shortcuts that open the Skein app window
+    $SkeinExe = Join-Path $Venv "Scripts\skein.exe"
+    $Icon = Join-Path $Root "skein.ico"
+    Copy-Item (Join-Path $App "skein\web\static\skein.ico") $Icon -Force -ErrorAction SilentlyContinue
     $made = $false
     try {
         $shell = New-Object -ComObject WScript.Shell -ErrorAction Stop
         $places = @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs"))
         foreach ($dir in $places) {
             if (-not $dir -or -not (Test-Path $dir)) { continue }
-            $lnk = $shell.CreateShortcut((Join-Path $dir "aqua.lnk"))
-            $lnk.TargetPath = $AquaExe
+            $lnk = $shell.CreateShortcut((Join-Path $dir "skein.lnk"))
+            $lnk.TargetPath = $SkeinExe
             $lnk.Arguments = "ui"
             $lnk.WorkingDirectory = $env:USERPROFILE
             $lnk.WindowStyle = 7   # start minimized: the app opens in your browser
-            $lnk.Description = "Open aqua"
+            $lnk.Description = "Open Skein"
             if (Test-Path $Icon) { $lnk.IconLocation = "$Icon,0" }
             $lnk.Save()
             $made = $true
         }
     } catch {
-        Write-Host "Couldn't create the desktop shortcut. You can still type  aqua ui  to open the app." -ForegroundColor Yellow
+        Write-Host "Couldn't create the desktop shortcut. You can still type  skein ui  to open the app." -ForegroundColor Yellow
     }
 
     Write-Host ""
-    Write-Host "aqua is installed." -ForegroundColor Green
-    if ($made) { Write-Host "Double-click  aqua  on your desktop (or find it in the Start menu) to open the app." }
-    Write-Host "Or type  aqua ui  for the app window, or  aqua  to chat right here in the terminal."
-    Write-Host "(Terminal windows that were already open need restarting before the  aqua  command works there.)"
+    Write-Host "skein is installed." -ForegroundColor Green
+    if ($made) { Write-Host "Double-click  Skein  on your desktop (or find it in the Start menu) to open the app." }
+    Write-Host "Or type  skein ui  for the app window, or  skein  to chat right here in the terminal."
+    Write-Host "(Terminal windows that were already open need restarting before the  skein  command works there.)"
     Write-Host "With Ollama, the first reply can take a little while as the model loads."
     Write-Host ""
-    if (Test-Path $AquaExe) {
-        Say "Opening aqua..."
-        Start-Process -FilePath $AquaExe -ArgumentList "ui" -WorkingDirectory $env:USERPROFILE -WindowStyle Minimized -ErrorAction SilentlyContinue
+    if (Test-Path $SkeinExe) {
+        Say "Opening Skein..."
+        Start-Process -FilePath $SkeinExe -ArgumentList "ui" -WorkingDirectory $env:USERPROFILE -WindowStyle Minimized -ErrorAction SilentlyContinue
     }
 }
 
-Install-Aqua
+Install-Skein

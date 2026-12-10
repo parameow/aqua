@@ -1,4 +1,4 @@
-"""aqua's team: other AI agents installed on this computer that aqua can hand work to.
+"""Skein's team: other AI agents installed on this computer that Skein can hand work to.
 
 Each helper is driven through its official command-line tool in non-interactive
 mode, signed in with the user's own account:
@@ -8,7 +8,7 @@ mode, signed in with the user's own account:
     Antigravity  Antigravity CLI  `agy -p`           (Google, experimental here)
     Gemini       Gemini CLI       `gemini`           (Google)
 
-aqua (often a small local model) acts as the lead: it splits a job up, sends each
+Skein (often a small local model) acts as the lead: it splits a job up, sends each
 part to the helper best suited to it, and checks and combines the results.
 """
 
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -48,7 +49,7 @@ class HelperError(Exception):
 class Helper:
     key: str
     name: str  # what people call it
-    product: str  # the tool aqua drives
+    product: str  # the tool Skein drives
     maker: str
     binaries: tuple[str, ...]
     good_at: str
@@ -204,7 +205,8 @@ def build_command(
     on_cmdline = _arg_safe(exe, task)
     extra = [str(a) for a in extra]
     if helper.key == "claude":
-        argv = [exe, "-p", "--output-format", "json",
+        # stream-json reports each step as it happens, so the app can show progress.
+        argv = [exe, "-p", "--output-format", "stream-json", "--verbose",
                 "--permission-mode", "bypassPermissions" if work else "plan", *extra]
         return (argv + [task], None) if on_cmdline else (argv, task)
     if helper.key == "chatgpt":
@@ -243,6 +245,10 @@ def _json_object(text: str) -> dict | None:
 def extract_answer(helper: Helper, stdout: str, answer_file: Path) -> tuple[str, bool]:
     """Return (answer, failed)."""
     if helper.key == "claude":
+        for line in reversed(stdout.splitlines()):
+            data = _json_object(line) if line.lstrip().startswith("{") else None
+            if data is not None and data.get("type") == "result":
+                return str(data.get("result") or ""), bool(data.get("is_error"))
         data = _json_object(stdout)
         if data is not None and "result" in data:
             return str(data.get("result") or ""), bool(data.get("is_error"))
@@ -284,6 +290,60 @@ def _kill_tree(proc: subprocess.Popen) -> None:
         pass
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def _short(value: object, n: int = 140) -> str:
+    text = " ".join(str(value).split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def progress_line(helper: Helper, line: str) -> str:
+    """One line of a helper's output as people can read it ("" to skip it)."""
+    line = _ANSI.sub("", line).rstrip()
+    if not line.strip():
+        return ""
+    if helper.key == "claude" and line.lstrip().startswith("{"):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            return ""
+        if event.get("type") != "assistant":
+            return ""
+        parts = []
+        for block in (event.get("message") or {}).get("content") or []:
+            if block.get("type") == "tool_use":
+                args = block.get("input") or {}
+                detail = next((args[k] for k in ("command", "file_path", "path", "pattern", "url", "query",
+                                                 "description") if args.get(k)), "")
+                parts.append(f"▸ {block.get('name', 'tool')} {_short(detail)}".rstrip())
+            elif block.get("type") == "text" and block.get("text", "").strip():
+                parts.append(_short(block["text"].strip().splitlines()[0]))
+        return "\n".join(parts)
+    if helper.key == "gemini" and line.lstrip().startswith(("{", "}", '"')):
+        return ""  # its JSON answer, shown once it's done
+    return _short(line, 300)
+
+
+class _Tail:
+    """Follows a file another program is writing, a line at a time."""
+
+    def __init__(self, path: Path):
+        self.path, self.pos, self.rest = path, 0, b""
+
+    def lines(self) -> list[str]:
+        try:
+            with open(self.path, "rb") as f:
+                f.seek(self.pos)
+                data = f.read()
+        except OSError:
+            return []
+        self.pos += len(data)
+        data = self.rest + data
+        *done, self.rest = data.split(b"\n")
+        return [d.decode("utf-8", "replace") for d in done]
+
+
 def _tail(text: str, n: int = 1500) -> str:
     text = text.strip()
     return text if len(text) <= n else "..." + text[-n:]
@@ -301,6 +361,7 @@ def run(
     workdir: str,
     config: Config,
     cancelled: Callable[[], bool] = lambda: False,
+    progress: Callable[[str], None] = lambda _text: None,
 ) -> str:
     helper = HELPERS.get(key)
     if helper is None:
@@ -309,7 +370,7 @@ def run(
     if exe is None:
         raise HelperError(
             f"{helper.name} ({helper.product}) isn't installed on this computer. Tell the user they "
-            f"can add it from the Team panel in the aqua app (it needs {helper.account}), or do the "
+            f"can add it from the Team panel in the Skein app (it needs {helper.account}), or do the "
             "work another way."
         )
     if not os.path.isdir(workdir):
@@ -318,7 +379,7 @@ def run(
         task = f"{task}\n\n{LOOK_RULE}"
 
     timeout = max(1, int(config.team_timeout))
-    with tempfile.TemporaryDirectory(prefix="aqua-team-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="skein-team-") as tmp:
         tmpdir = Path(tmp)
         answer_file = tmpdir / "answer.md"
         extra = (config.team.get(helper.key) or {}).get("args") or []
@@ -353,8 +414,18 @@ def run(
                 except OSError:
                     pass
             reason = None
+            tails = [_Tail(out_path), _Tail(err_path)]
+
+            def report() -> None:
+                for tail in tails:
+                    for raw in tail.lines():
+                        shown = progress_line(helper, raw)
+                        if shown:
+                            progress(shown + "\n")
+
             try:
                 while proc.poll() is None:
+                    report()
                     if cancelled():
                         reason = "stopped"
                         break
@@ -367,6 +438,7 @@ def run(
                 raise
             if reason:
                 _kill_tree(proc)
+            report()
         elapsed = time.monotonic() - started
         stdout = out_path.read_text(encoding="utf-8", errors="replace")
         stderr = err_path.read_text(encoding="utf-8", errors="replace")
@@ -386,7 +458,7 @@ def run(
         if any(w in lowered for w in ("log in", "login", "sign in", "authenticat", "credential", "api key")):
             hint = (
                 f"\nIt looks like {helper.name} isn't signed in. Tell the user to click Sign in next "
-                f"to {helper.name} in aqua's Team panel."
+                f"to {helper.name} in Skein's Team panel."
             )
         raise HelperError(f"{helper.name} couldn't do it ({_duration(elapsed)}):\n{detail}{hint}")
     return f"{helper.name} finished in {_duration(elapsed)}. Its answer:\n\n{answer}"
@@ -410,8 +482,8 @@ def open_console(script: str, title: str) -> None:
 def open_install(key: str) -> None:
     h = HELPERS[key]
     open_console(
-        f"Write-Host 'Installing {h.product} for aqua...' -ForegroundColor Cyan; {h.install_windows}; "
-        f"Write-Host ''; Write-Host 'Done. Close this window, then click Sign in next to {h.name} in aqua.' "
+        f"Write-Host 'Installing {h.product} for Skein...' -ForegroundColor Cyan; {h.install_windows}; "
+        f"Write-Host ''; Write-Host 'Done. Close this window, then click Sign in next to {h.name} in Skein.' "
         "-ForegroundColor Green",
         f"Install {h.product}",
     )
@@ -440,7 +512,7 @@ def prompt_section(config: Config) -> str:
     if not ready:
         return (
             "# Your team\nNo helper agents are installed yet. If the user asks for Claude, ChatGPT, "
-            "Antigravity or Gemini to help, tell them to add one from the Team panel in the aqua app."
+            "Antigravity or Gemini to help, tell them to add one from the Team panel in the Skein app."
         )
     lines = [
         "# Your team",

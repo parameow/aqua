@@ -1,6 +1,6 @@
-"""The aqua app window: a small local web server plus a browser page.
+"""The Skein app window: a small local web server plus a browser page.
 
-`aqua ui` starts the server on 127.0.0.1 and opens the page. The page talks to
+`skein ui` starts the server on 127.0.0.1 and opens the page. The page talks to
 the server over a JSON API and receives live updates (streamed text, tool
 calls, approval requests) as server-sent events.
 
@@ -16,6 +16,7 @@ import argparse
 import dataclasses
 import json
 import os
+import re
 import string
 import queue
 import secrets
@@ -33,18 +34,35 @@ from ..config import Config
 from ..display import display_items, export_filename, export_markdown, summarize_args, tool_meta
 from ..errors import friendly_error
 from ..ollama import OllamaError, list_models, normalize_host
-from ..session import Session
+from ..checkpoints import Changed, Checkpoints, RevertError
+from ..session import NOTE_PREFIX, Session, is_note, user_text
 
 STATIC = Path(__file__).parent / "static"
+# price: US dollars per million tokens [input, output, cache read, cache write].
 CLAUDE_MODELS = [
-    {"name": "claude-opus-5-5", "label": "Opus 5.5", "note": "Most capable"},
-    {"name": "claude-sonnet-5-5", "label": "Sonnet 5.5", "note": "Fast and capable, costs less"},
-    {"name": "claude-haiku-5-5", "label": "Haiku 5.5", "note": "Fastest, lowest cost"},
+    {"name": "claude-opus-5-5", "label": "Opus 5.5", "note": "Most capable",
+     "price": [4, 20, 0.2, 5], "context": 1_000_000},
+    {"name": "claude-sonnet-5-5", "label": "Sonnet 5.5", "note": "Fast and capable, costs less",
+     "price": [2, 10, 0.1, 2.5], "context": 1_000_000},
+    {"name": "claude-haiku-5-5", "label": "Haiku 5.5", "note": "Fastest, lowest cost",
+     "price": [0.1, 0.5, 0.01, 0.125], "context": 1_000_000},
 ]
+IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+MAX_IMAGES = 8
+MAX_IMAGE_BYTES = 5_000_000
+MAX_CHAT_BODY = 30_000_000  # a message with pictures (base64 makes them a third bigger)
+MAX_PREVIEW_BYTES = 300_000
+# What "Open" may launch with the computer's default app: documents and pictures, never programs.
+OPENABLE = {
+    ".html", ".htm", ".pdf", ".txt", ".md", ".csv", ".json", ".png", ".jpg", ".jpeg", ".gif",
+    ".webp", ".svg", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".mp3", ".mp4", ".wav", ".log",
+}
+# What the page may keep in ~/.skein/ui-state.json (instead of one browser's storage).
+UI_KEYS = {"pins": list, "tabs": list, "drafts": dict, "recent_folders": list}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MAX_DIR_ENTRIES = 500
 DEFAULT_PORT = 8642
-# Files a user may override in ~/.aqua/brand/ to rebrand the app window.
+# Files a user may override in ~/.skein/brand/ to rebrand the app window.
 BRAND_FILES = {"brand.css", "brand.js", "logo.svg", "favicon.png"}
 # Fixed types: on Windows, Python's mimetypes reads the registry, which can map
 # .js to text/plain and break the page.
@@ -90,6 +108,11 @@ class Bus:
 class WebUI:
     """The agent's UI, forwarding everything to the page."""
 
+    # The system prompt tells the model its markdown is rendered here.
+    surface = "app"
+    # Live output of one step sent to the page at most (the full output arrives at the end).
+    MAX_LIVE = 200_000
+
     def __init__(self, app: "App"):
         self.app = app
         self.bus = app.bus
@@ -97,6 +120,12 @@ class WebUI:
         self.pending: dict[str, dict] = {}
         self._lock = threading.Lock()
         self._tool_started = 0.0
+        self._out_lock = threading.Lock()
+        self._out: list[str] = []
+        self._out_sent = 0
+        self._out_id = ""  # the step the output belongs to
+        self._out_last = 0.0
+        self._out_timer: threading.Timer | None = None
 
     def cancelled(self) -> bool:
         return self.stop.is_set()
@@ -119,11 +148,48 @@ class WebUI:
     def tool_call(self, name: str, args: dict) -> None:
         self._check()
         self._tool_started = time.monotonic()
-        self.bus.emit("tool_call", name=name, summary=summarize_args(name, args), meta=tool_meta(name, args))
+        with self._out_lock:
+            self._out, self._out_sent = [], 0
+            self._out_id = self.app.agent.current_tool_id
+        self.bus.emit("tool_call", id=self.app.agent.current_tool_id, name=name,
+                      summary=summarize_args(name, args), meta=tool_meta(name, args))
+
+    def tool_progress(self, text: str) -> None:
+        """Output from a running step, passed on in small batches (at most ten a second)."""
+        with self._out_lock:
+            if self._out_sent >= self.MAX_LIVE:
+                return
+            self._out.append(text)
+            now = time.monotonic()
+            if now - self._out_last >= 0.1:
+                self._flush_locked()
+            elif self._out_timer is None:
+                self._out_timer = threading.Timer(0.1, self._flush)
+                self._out_timer.daemon = True
+                self._out_timer.start()
+
+    def _flush(self) -> None:
+        with self._out_lock:
+            self._flush_locked()
+
+    def _flush_locked(self) -> None:
+        if self._out_timer is not None:
+            self._out_timer.cancel()
+            self._out_timer = None
+        if not self._out:
+            return
+        chunk = "".join(self._out)[: self.MAX_LIVE - self._out_sent]
+        self._out = []
+        self._out_sent += len(chunk)
+        self._out_last = time.monotonic()
+        self.bus.emit("tool_output", id=self._out_id, delta=chunk)
 
     def tool_result(self, name: str, output: str, is_error: bool) -> None:
-        elapsed = round(time.monotonic() - self._tool_started, 1) if self._tool_started else None
-        self.bus.emit("tool_result", name=name, output=output[:20000], is_error=is_error, elapsed=elapsed)
+        self._flush()
+        elapsed = round(time.monotonic() - self._tool_started, 2) if self._tool_started else None
+        agent = self.app.agent
+        self.bus.emit("tool_result", id=agent.last_tool_id, name=name, output=output[:20000],
+                      is_error=is_error, elapsed=elapsed, undo="ready" if agent.last_undoable else None)
         self._check()
 
     def server_tool(self, name: str, args: dict) -> None:
@@ -175,6 +241,8 @@ class App:
         self._lock = threading.Lock()
         self.running = False
         self._session_cache: dict[str, tuple] = {}
+        # Things to tell the model with the next message (e.g. "the user undid a change").
+        self.pending_notes: list[str] = []
         self.agent = self._make_agent()
 
     def _client_for(self):
@@ -193,19 +261,21 @@ class App:
 
     # -- actions ----------------------------------------------------------------
 
-    def start_turn(self, text: str) -> None:
+    def start_turn(self, text: str, images: list[dict] | None = None, notes: list[str] | None = None) -> None:
         with self._lock:
             if self.running:
                 raise Busy()
             self.running = True
+            notes = [*(notes or []), *self.pending_notes]
+            self.pending_notes = []
         self.ui.stop.clear()
-        threading.Thread(target=self._turn, args=(text,), daemon=True).start()
+        threading.Thread(target=self._turn, args=(text, images or [], notes), daemon=True).start()
 
-    def _turn(self, text: str) -> None:
-        self.bus.emit("turn_start", text=text)
+    def _turn(self, text: str, images: list[dict], notes: list[str]) -> None:
+        self.bus.emit("turn_start", text=text, images=len(images))
         error = None
         try:
-            self.agent.run(text)
+            self.agent.run(text, images=images, notes=notes)
         except KeyboardInterrupt:
             self.bus.emit("notice", message="Stopped.")
         except Exception as e:  # noqa: BLE001 - every failure must reach the page
@@ -214,7 +284,7 @@ class App:
         finally:
             with self._lock:
                 self.running = False
-            self.bus.emit("turn_end", error=error, usage=dict(self.agent.usage))
+            self.bus.emit("turn_end", error=error, usage=dict(self.agent.usage), context=self.agent.context_tokens)
 
     def stop(self) -> None:
         self.ui.stop.set()
@@ -224,6 +294,7 @@ class App:
             if self.running:
                 raise Busy()
             self.agent = self._make_agent(session)
+            self.pending_notes = []
 
     def set_cwd(self, path: str) -> Path:
         """Work in another folder. Starts a new chat there (the folder is part of the prompt)."""
@@ -245,18 +316,22 @@ class App:
                 raise Busy()
             messages = self.agent.session.messages
             idx = next((i for i in range(len(messages) - 1, -1, -1)
-                        if messages[i].get("role") == "user" and isinstance(messages[i].get("content"), str)), None)
+                        if messages[i].get("role") == "user" and user_text(messages[i].get("content")) is not None), None)
             if idx is None:
                 raise ValueError("There's no message to retry yet")
-            original = messages[idx]["content"]
-            new_text = original if text is None else str(text).strip()
-            if not new_text:
+            content = messages[idx]["content"]
+            blocks = content if isinstance(content, list) else []
+            images = [{"media_type": b["source"]["media_type"], "data": b["source"]["data"]}
+                      for b in blocks if b.get("type") == "image" and (b.get("source") or {}).get("type") == "base64"]
+            notes = [b["text"][len(NOTE_PREFIX):].rstrip(")") for b in blocks if is_note(b)]
+            new_text = user_text(content) if text is None else str(text).strip()
+            if not new_text and not images:
                 raise ValueError("The message is empty")
-            del messages[idx:]
+            self.agent.session.drop_from(idx)
             if idx == 0:
                 self.agent.session.title = ""
             self.agent.session.save()
-        self.start_turn(new_text)
+        self.start_turn(new_text or "", images, notes)
 
     def rename_session(self, session_id: str, title: str) -> str:
         title = Session.rename(self.config, session_id, title)
@@ -273,10 +348,141 @@ class App:
                 if self.running:
                     raise Busy()
         Session.delete(self.config, session_id)
+        Checkpoints(self.config.home, session_id).delete_all()
         self._session_cache.pop(session_id, None)
+        self.forget_in_ui_state(session_id)
         if active:
             self.new_session()
         return active
+
+    # -- undo -------------------------------------------------------------------
+
+    def revert(self, tool_id: str, force: bool = False) -> str:
+        """Put a file back the way it was before one of this chat's steps changed it."""
+        with self._lock:
+            if self.running:
+                raise Busy()
+            path = self.agent.checkpoints.revert(tool_id, force=force)
+            self.pending_notes.append(
+                f"the user undid your change to {path}, so it is back to how it was before that step. "
+                "Read it again before changing it."
+            )
+        return path
+
+    # -- what the page keeps between visits --------------------------------------
+
+    @property
+    def ui_state_path(self) -> Path:
+        return self.config.home / "ui-state.json"
+
+    def ui_state(self) -> dict:
+        try:
+            data = json.loads(self.ui_state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {k: v for k, v in data.items() if k in UI_KEYS and isinstance(v, UI_KEYS[k])} if isinstance(data, dict) else {}
+
+    def save_ui_state(self, updates: dict) -> dict:
+        data = self.ui_state()
+        for key, value in updates.items():
+            if key not in UI_KEYS:
+                raise ValueError(f"unknown setting {key}")
+            if not isinstance(value, UI_KEYS[key]):
+                raise ValueError(f"{key} has the wrong type")
+            data[key] = value
+        if len(json.dumps(data)) > 2_000_000:
+            raise ValueError("too much to keep")
+        tmp = self.ui_state_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        tmp.replace(self.ui_state_path)
+        return data
+
+    def forget_in_ui_state(self, session_id: str) -> None:
+        data = self.ui_state()
+        if not data:
+            return
+        changed = False
+        for key in ("pins", "tabs"):
+            if session_id in data.get(key, []):
+                data[key] = [x for x in data[key] if x != session_id]
+                changed = True
+        if session_id in data.get("drafts", {}):
+            del data["drafts"][session_id]
+            changed = True
+        if changed:
+            self.save_ui_state(data)
+
+    # -- files the conversation mentions -----------------------------------------
+
+    def resolve_path(self, path: str) -> Path:
+        p = Path(os.path.expanduser(str(path or "").strip().strip("`'\"")))
+        if not str(p) or str(p) == ".":
+            raise ValueError("No file given")
+        if not p.is_absolute():
+            p = self.agent.cwd / p
+        return p.resolve()
+
+    def preview(self, path: str) -> dict:
+        p = self.resolve_path(path)
+        if not p.exists():
+            raise FileNotFoundError(f"There's no file at {p}")
+        info = {"path": str(p), "display": display_path(p), "name": p.name}
+        if p.is_dir():
+            names = sorted((e.name + ("/" if e.is_dir() else "") for e in p.iterdir()), key=str.lower)
+            return {**info, "kind": "folder", "entries": names[:300], "more": max(0, len(names) - 300)}
+        size = p.stat().st_size
+        ext = p.suffix.lower()
+        mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+                ".webp": "image/webp"}.get(ext)
+        if mime and size <= MAX_IMAGE_BYTES:
+            import base64
+
+            return {**info, "kind": "image", "size": size,
+                    "data": f"data:{mime};base64," + base64.b64encode(p.read_bytes()).decode("ascii")}
+        with open(p, "rb") as f:
+            head = f.read(MAX_PREVIEW_BYTES)
+        if b"\0" in head[:8192]:
+            return {**info, "kind": "binary", "size": size}
+        return {**info, "kind": "text", "size": size, "text": head.decode("utf-8", "replace"),
+                "truncated": size > MAX_PREVIEW_BYTES}
+
+    def open_path(self, path: str, action: str) -> str:
+        p = self.resolve_path(path)
+        if not p.exists():
+            raise FileNotFoundError(f"There's no file at {p}")
+        if action == "open":
+            if p.is_dir() or p.suffix.lower() not in OPENABLE:
+                raise ValueError(f"{p.name} can't be opened from here. Use Show in folder instead.")
+            target, select = p, False
+        elif action == "reveal":
+            target, select = p, p.is_file()
+        else:
+            raise ValueError("action must be open or reveal")
+        _launch(target, select)
+        return str(p)
+
+    # -- search -------------------------------------------------------------------
+
+    def search(self, query: str, limit: int = 30) -> list[dict]:
+        """Chats whose messages mention the words, newest first, with the matching line."""
+        q = " ".join(str(query or "").split()).lower()
+        if len(q) < 2:
+            return []
+        out = []
+        for sid in Session.list_ids(self.config):
+            path = self.config.sessions_dir / f"{sid}.json"
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            hit = _find_in_messages(data.get("messages", []), q)
+            if hit is None and q not in str(data.get("title", "")).lower():
+                continue
+            out.append({"id": sid, "title": data.get("title") or "Untitled", "match": hit or "",
+                        "updated": path.stat().st_mtime})
+            if len(out) >= limit:
+                break
+        return out
 
     def export(self, session_id: str | None = None) -> dict:
         if not session_id or session_id == self.agent.session.id:
@@ -366,6 +572,8 @@ class App:
     def state(self) -> dict:
         agent = self.agent
         cfg = self.config
+        limit = cfg.ollama_num_ctx if cfg.provider == "ollama" else next(
+            (m["context"] for m in CLAUDE_MODELS if m["name"] == cfg.model), None)
         return {
             "version": __version__,
             "config": {
@@ -384,8 +592,13 @@ class App:
             "cwd_display": display_path(agent.cwd),
             "home": str(Path.home()),
             "usage": dict(agent.usage),
+            "context": {"tokens": agent.context_tokens, "limit": limit},
+            "price": next((m["price"] for m in CLAUDE_MODELS if m["name"] == cfg.model), None)
+            if cfg.provider != "ollama" else None,
             "session": {"id": agent.session.id, "title": agent.session.title},
-            "items": display_items(agent.session.messages, agent.session.tool_times),
+            "items": display_items(agent.session.messages, agent.session.tool_times,
+                                   agent.session.thinking, agent.checkpoints.states()),
+            "ui": self.ui_state(),
             "running": self.running,
             "approvals": self.ui.pending_list(),
             "sessions": self.sessions(),
@@ -394,6 +607,69 @@ class App:
             },
             "skills": [{"name": s.name, "description": s.description} for s in agent.skills.list()],
         }
+
+
+def _check_images(value) -> list[dict]:
+    """Pictures sent with a message: [{"media_type", "data" (base64)}], checked."""
+    import base64
+    import binascii
+
+    if value in (None, []):
+        return []
+    if not isinstance(value, list) or len(value) > MAX_IMAGES:
+        raise ValueError(f"send up to {MAX_IMAGES} pictures at a time")
+    out = []
+    for im in value:
+        if not isinstance(im, dict) or im.get("media_type") not in IMAGE_TYPES or not isinstance(im.get("data"), str):
+            raise ValueError("pictures must be PNG, JPEG, GIF or WebP")
+        try:
+            size = len(base64.b64decode(im["data"], validate=True))
+        except (binascii.Error, ValueError):
+            raise ValueError("a picture couldn't be read") from None
+        if size > MAX_IMAGE_BYTES:
+            raise ValueError("pictures can be up to 5 MB each")
+        out.append({"media_type": im["media_type"], "data": im["data"]})
+    return out
+
+
+def _find_in_messages(messages: list, q: str) -> str | None:
+    """The first line of a chat that contains q (what you typed, its replies, the commands it ran)."""
+    for m in messages:
+        content = m.get("content")
+        texts = [content] if isinstance(content, str) else []
+        for b in content if isinstance(content, list) else []:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "text":
+                texts.append(b.get("text", ""))
+            elif b.get("type") == "tool_use":
+                texts.append(summarize_args(b.get("name", ""), b.get("input") or {}, limit=300))
+        for text in texts:
+            low = text.lower()
+            at = low.find(q)
+            if at < 0:
+                continue
+            start = max(0, at - 60)
+            snippet = text[start: at + len(q) + 100]
+            snippet = re.sub(r"[`*_#>|]+|\[([^\]]*)\]\([^)]*\)|-{3,}", lambda m: m.group(1) or " ", snippet)
+            return ("…" if start else "") + " ".join(snippet.split())
+    return None
+
+
+def _launch(path: Path, select: bool = False) -> None:
+    """Open a file with the computer's default app, or show it in its folder."""
+    import subprocess
+
+    if sys.platform == "win32":
+        if select:
+            subprocess.Popen(["explorer", f"/select,{path}"])
+        else:
+            os.startfile(str(path if not select else path.parent))  # noqa: S606 - checked by the caller
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(path)] if select else ["open", str(path)])
+    else:
+        subprocess.Popen(["xdg-open", str(path.parent if select else path)],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def display_path(path: Path | str) -> str:
@@ -443,7 +719,7 @@ def list_dirs(path: str | None, default: Path, show_hidden: bool = False) -> dic
     }
 
 
-BRAND_SAFE_NAME = "aqua"
+BRAND_SAFE_NAME = "Skein"
 
 
 def make_handler(app: App, token: str, port: int):
@@ -451,7 +727,7 @@ def make_handler(app: App, token: str, port: int):
     brand_dir = app.config.home / "brand"
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "aqua"
+        server_version = "skein"
         protocol_version = "HTTP/1.1"
 
         def log_message(self, *args) -> None:  # quiet
@@ -463,7 +739,8 @@ def make_handler(app: App, token: str, port: int):
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            if "Cache-Control" not in (extra or {}):
+                self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             for k, v in (extra or {}).items():
@@ -481,12 +758,12 @@ def make_handler(app: App, token: str, port: int):
             return self.headers.get("Host", "") in allowed_hosts
 
         def _token_ok(self, query: dict) -> bool:
-            given = self.headers.get("X-Aqua-Token") or (query.get("t") or [""])[0]
+            given = self.headers.get("X-Skein-Token") or (query.get("t") or [""])[0]
             return secrets.compare_digest(given, token)
 
-        def _body(self) -> dict:
+        def _body(self, limit: int = 1_000_000) -> dict:
             length = int(self.headers.get("Content-Length") or 0)
-            if length > 1_000_000:
+            if length > limit:
                 raise ValueError("request too large")
             raw = self.rfile.read(length) if length else b"{}"
             data = json.loads(raw or b"{}")
@@ -530,6 +807,19 @@ def make_handler(app: App, token: str, port: int):
                         return self._json(app.export((query.get("id") or [""])[0] or None))
                     except ValueError as e:
                         return self._error(404, str(e))
+                if url.path == "/api/search":
+                    return self._json({"results": app.search((query.get("q") or [""])[0])})
+                if url.path == "/api/file":
+                    try:
+                        return self._json(app.preview((query.get("path") or [""])[0]))
+                    except FileNotFoundError as e:
+                        return self._error(404, str(e))
+                    except PermissionError:
+                        return self._error(403, "Skein isn't allowed to open that file")
+                    except (ValueError, OSError) as e:
+                        return self._error(400, str(e))
+                if url.path == "/api/image":
+                    return self._image(query)
                 if url.path == "/api/team":
                     return self._json({"helpers": team.status(app.config), "can_open_windows": team.IS_WINDOWS})
                 if url.path == "/api/skill":
@@ -553,23 +843,38 @@ def make_handler(app: App, token: str, port: int):
             if not (self.headers.get("Content-Type") or "").startswith("application/json"):
                 return self._error(415, "expected application/json")
             try:
-                body = self._body()
+                body = self._body(MAX_CHAT_BODY if url.path == "/api/chat" else 1_000_000)
             except ValueError as e:
-                return self._error(400, str(e))
+                return self._error(413 if "too large" in str(e) else 400, str(e))
             try:
                 return self._post(url.path, body)
             except Busy:
-                return self._error(409, "aqua is busy with a reply. Stop it or wait for it to finish.")
-            except ValueError as e:
+                return self._error(409, "Skein is busy with a reply. Stop it or wait for it to finish.")
+            except Changed as e:
+                return self._json({"error": str(e), "changed": True}, 409)
+            except FileNotFoundError as e:
+                return self._error(404, str(e))
+            except (ValueError, RevertError) as e:
                 return self._error(400, str(e))
+            except OSError as e:
+                return self._error(400, f"That didn't work: {e}")
 
         def _post(self, path: str, body: dict) -> None:
             if path == "/api/chat":
                 text = str(body.get("text") or "").strip()
-                if not text:
+                images = _check_images(body.get("images"))
+                if not text and not images:
                     return self._error(400, "empty message")
-                app.start_turn(text)
+                app.start_turn(text, images)
                 return self._json({"ok": True})
+            if path == "/api/revert":
+                done = app.revert(str(body.get("id") or ""), force=body.get("force") is True)
+                return self._json({"ok": True, "path": done, "display": display_path(done)})
+            if path == "/api/file/open":
+                done = app.open_path(str(body.get("path") or ""), str(body.get("action") or ""))
+                return self._json({"ok": True, "path": done})
+            if path == "/api/ui":
+                return self._json({"ok": True, "ui": app.save_ui_state(body)})
             if path == "/api/stop":
                 app.stop()
                 return self._json({"ok": True})
@@ -663,6 +968,28 @@ def make_handler(app: App, token: str, port: int):
                 return self._json({"ok": True})
             return self._error(404, "not found")
 
+        def _image(self, query: dict) -> None:
+            """A picture from a message of the open chat."""
+            import base64
+
+            try:
+                msg, n = int((query.get("msg") or ["-1"])[0]), int((query.get("n") or ["-1"])[0])
+                sid = (query.get("s") or [""])[0]
+                session = app.agent.session
+                if sid and sid != session.id:
+                    session = Session.load(app.config, Session.file_for(app.config, sid).stem)
+                if msg < 0 or n < 0:
+                    raise IndexError
+                content = session.messages[msg]["content"]
+                block = [b for b in content if isinstance(b, dict) and b.get("type") == "image"][n]
+                source = block["source"]
+                if source.get("media_type") not in IMAGE_TYPES:
+                    raise ValueError
+                data = base64.b64decode(source["data"])
+            except (ValueError, IndexError, KeyError, TypeError, OSError):
+                return self._error(404, "no such image")
+            return self._send(200, data, source["media_type"], {"Cache-Control": "private, max-age=3600"})
+
         def _events(self) -> None:
             q = app.bus.subscribe()
             try:
@@ -728,7 +1055,7 @@ def _token(config: Config) -> str:
 
 
 def _already_running(port: int, token: str) -> bool:
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ping", headers={"X-Aqua-Token": token})
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ping", headers={"X-Skein-Token": token})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(req, timeout=1.5) as r:
@@ -745,14 +1072,14 @@ def _fail(message: str) -> int:
         try:
             import ctypes
 
-            ctypes.windll.user32.MessageBoxW(None, message, "aqua", 0x10)
+            ctypes.windll.user32.MessageBoxW(None, message, "Skein", 0x10)
         except Exception:  # noqa: BLE001
             pass
     return 1
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="aqua ui", description="Open the aqua app window.")
+    parser = argparse.ArgumentParser(prog="skein ui", description="Open the Skein app window.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--no-browser", action="store_true", help="Don't open a browser tab.")
     parser.add_argument("--ollama", action="store_true", help="Use a free local model through Ollama.")
@@ -769,7 +1096,7 @@ def main(argv: list[str] | None = None) -> int:
 
     url = f"http://127.0.0.1:{args.port}/#t={token}"
     if _already_running(args.port, token):
-        print(f"aqua is already running. Opening {url.split('#')[0]}")
+        print(f"Skein is already running. Opening {url.split('#')[0]}")
         if not args.no_browser:
             webbrowser.open(url)
         return 0
@@ -778,15 +1105,15 @@ def main(argv: list[str] | None = None) -> int:
         start = Path(config.ui_cwd).expanduser() if config.ui_cwd else Path.home()
         app = App(config, start if start.is_dir() else Path.home())
     except Exception as e:  # noqa: BLE001 - e.g. a broken config
-        return _fail(f"Couldn't start aqua: {e}")
+        return _fail(f"Couldn't start Skein: {e}")
     try:
         server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(app, token, args.port))
     except OSError:
-        return _fail(f"Port {args.port} is in use by another program. Try `aqua ui --port {args.port + 1}`.")
+        return _fail(f"Port {args.port} is in use by another program. Try `skein ui --port {args.port + 1}`.")
     server.daemon_threads = True
 
-    print(f"aqua {__version__} is running at http://127.0.0.1:{args.port}")
-    print("Keep this window open while you use aqua. Close it (or press Ctrl+C) to stop.")
+    print(f"Skein {__version__} is running at http://127.0.0.1:{args.port}")
+    print("Keep this window open while you use Skein. Close it (or press Ctrl+C) to stop.")
     if not args.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:

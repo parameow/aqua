@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Skein">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f6b5b"/>
+      <stop offset="1" stop-color="#173029"/>
+    </linearGradient>
+  </defs>
+  <!-- Skein: a few silk threads twisted into an S, on a deep green tile, in the app's jade and bone. -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#tile)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" fill="none" stroke="#9fc7b8" stroke-opacity=".25" stroke-width="1.5"/>
+  <g fill="none" stroke-width="3" stroke-linecap="round">
+    <path d="M50.2 13C22.2 6 19.2 25 37.2 28C55.2 31 52.2 50 24.2 43" stroke="#7fae9e" stroke-opacity="0.55"/><path d="M47.6 15C19.6 8 16.6 27 34.6 30C52.6 33 49.6 52 21.6 45" stroke="#9fc7b8" stroke-opacity="0.8"/><path d="M45 17C17 10 14 29 32 32C50 35 47 54 19 47" stroke="#eceae3" stroke-opacity="1"/><path d="M42.4 19C14.4 12 11.4 31 29.4 34C47.4 37 44.4 56 16.4 49" stroke="#9fc7b8" stroke-opacity="0.8"/><path d="M39.8 21C11.8 14 8.8 33 26.8 36C44.8 39 41.8 58 13.8 51" stroke="#7fae9e" stroke-opacity="0.55"/>
+  </g>
+</svg>

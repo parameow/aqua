@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from aqua.prompt import build_system_prompt
-from aqua.skills import parse_skill
-from aqua.tools import build_registry
+from skein.prompt import build_system_prompt
+from skein.skills import parse_skill
+from skein.tools import build_registry
 
 
 def test_memory_add_replace_remove(memory):

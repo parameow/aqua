@@ -1,25 +1,42 @@
-// aqua app window. Talks to the local aqua server (aqua/web/server.py).
+// Skein app window. Talks to the local Skein server (skein/web/server.py).
 (() => {
   "use strict";
-  const BRAND = window.BRAND || { name: "aqua", suggestions: [] };
-  const MD = window.AquaMD;
+  const BRAND = window.BRAND || { name: "Skein", suggestions: [] };
+  const MD = window.SkeinMD;
   const $ = (id) => document.getElementById(id);
   const esc = MD.esc;
   const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const MOD = IS_MAC ? "⌘" : "Ctrl";
   const ALT = IS_MAC ? "⌥" : "Alt";
+  // Pins, tabs, drafts and recent folders are also kept in ~/.skein/ui-state.json, so they
+  // survive another port or browser. The rest (theme, widths) belongs to this browser.
+  const SYNCED = { "skein-pins": "pins", "skein-tabs": "tabs", "skein-drafts": "drafts", "skein-recent-folders": "recent_folders" };
+  const syncQueue = {};
+  let syncTimer = 0, syncReady = false;
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } },
+    set(k, v) {
+      try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ }
+      if (SYNCED[k] && syncReady) {
+        syncQueue[SYNCED[k]] = v;
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(flushSync, 400);
+      }
+    },
   };
+  function flushSync() {
+    const body = { ...syncQueue };
+    for (const k of Object.keys(syncQueue)) delete syncQueue[k];
+    if (Object.keys(body).length) api("/api/ui", body).catch(() => { /* kept in this browser anyway */ });
+  }
 
   // ---- token: passed once in the URL fragment, then kept in localStorage ----
   const hashToken = new URLSearchParams(location.hash.slice(1)).get("t");
   if (hashToken) {
-    localStorage.setItem("aqua-token", hashToken);
+    localStorage.setItem("skein-token", hashToken);
     history.replaceState(null, "", location.pathname);
   }
-  const TOKEN = localStorage.getItem("aqua-token") || "";
+  const TOKEN = localStorage.getItem("skein-token") || "";
 
   // ---- icons ----
   const P = {
@@ -66,6 +83,11 @@
     at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
     slash: '<path d="M15 4 9 20"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+    eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
+    external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+    image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 3.5 3.5L15 14l5 5"/>',
+    thought: '<path d="M12 4a5 5 0 0 0-5 5c0 1.6.7 2.6 1.6 3.5.6.6.9 1.2.9 1.9V15h5v-.6c0-.7.3-1.3.9-1.9.9-.9 1.6-1.9 1.6-3.5a5 5 0 0 0-5-5ZM10 18h4M11 21h2"/>',
   };
   const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[name] || P.terminal}</svg>`;
   const TOOLS = {
@@ -106,7 +128,7 @@
 
   // ---- API ----
   async function api(path, body) {
-    const opts = { headers: { "X-Aqua-Token": TOKEN } };
+    const opts = { headers: { "X-Skein-Token": TOKEN } };
     if (body !== undefined) {
       opts.method = "POST";
       opts.headers["Content-Type"] = "application/json";
@@ -114,7 +136,12 @@
     }
     const r = await fetch(path, opts);
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+    if (!r.ok) {
+      const err = new Error(data.error || (r.status === 413 ? "That's too big to send." : `Request failed (${r.status})`));
+      err.data = data;
+      err.status = r.status;
+      throw err;
+    }
     return data;
   }
 
@@ -215,6 +242,7 @@
       <header class="start-head">
         <img src="logo.svg" alt="" width="28" height="28">
         <h2>${esc(BRAND.prompt || "What should we get done?")}</h2>
+        ${BRAND.tagline ? `<p class="start-sub">${esc(BRAND.tagline)}</p>` : ""}
         ${facts}
       </header>
       <div class="suggest" aria-label="Try asking">${sugg}</div>
@@ -226,7 +254,6 @@
             <button class="start-row" type="button" data-start="memory">${icon("bulb")}<span>Tell ${esc(BRAND.name)} about yourself</span></button>
             <button class="start-row" type="button" data-start="skills">${icon("book")}<span>Teach it a skill</span></button>
           </div>
-          <button class="start-row" type="button" data-start="keys">${icon("keyboard")}<span>Keyboard shortcuts</span><span class="meta"><kbd>?</kbd></span></button>
         </div>
         <div class="start-col recent-col">
           <p class="start-label">Recent</p>
@@ -243,7 +270,7 @@
   }
   function timeBadge(item) {
     if (item.status === "pending" && item.started) return `<span class="time" data-start="${item.started}">${fmtDur((Date.now() - item.started) / 1000)}</span>`;
-    return item.elapsed != null ? `<span class="time">${fmtDur(item.elapsed)}</span>` : "";
+    return item.elapsed >= 0.1 ? `<span class="time">${fmtDur(item.elapsed)}</span>` : "";  // instant steps show no time
   }
   function outputBlock(item, label) {
     if (!item.output) return "";
@@ -262,37 +289,54 @@
       : `<span class="badge look">${icon("search")}Read-only</span>`;
     const folder = m.folder ? `<span class="d-folder">${icon("folder")}${esc(m.folder)}</span>` : "";
     let body = "";
+    if (running && item.live) body = `<div class="tool-body">${liveBlock(item)}</div>`;
     if (item.output) {
       body = item.status === "error"
         ? `<div class="tool-body">${outputBlock(item, "What went wrong")}</div>`
         : `<div class="tool-body"><div class="tb-head"><span>${esc(m.helper_name || h.name)}'s answer</span><button class="copy" type="button" data-copy-out>${icon("copy")}<span>Copy</span></button></div><div class="answer md">${md(item.output)}</div></div>`;
     }
-    const open = isOpen(item._key, item.status === "done");
+    const open = isOpen(item._key, item.status === "done" || (running && !!item.live));
     return `<details class="tool delegate who-${esc(m.helper || "x")} ${cls}${enter(item._key)}" data-key="${item._key}"${open ? " open" : ""}>
       <summary><span class="who">${esc(h.letter)}</span>
         <span class="d-main"><span class="d-line"><span class="d-name">${esc(m.helper_name || h.name)}</span>${m.maker || h.maker ? `<span class="badge">${esc(m.maker || h.maker)}</span>` : ""}${mode}</span>
           <span class="d-task">${esc(m.task || item.summary)}</span>${folder}</span>
-        <span class="d-right">${statusPill(item)}${timeBadge(item)}</span>${item.output ? icon("chev").replace("<svg", '<svg class="chev"') : ""}</summary>${body}</details>`;
+        <span class="d-right">${statusPill(item)}${timeBadge(item)}</span>${body ? icon("chev").replace("<svg", '<svg class="chev"') : ""}</summary>${body}</details>`;
   }
 
+  // The newest output of a running step, newest line at the bottom.
+  function liveBlock(item) {
+    const text = (item.live || "").slice(-6000).replace(/\n$/, "");
+    return text ? `<pre class="live-out"><span>${esc(text)}</span></pre>` : "";
+  }
+  const FILE_TOOLS = new Set(["read_file", "write_file", "edit_file"]);
+  const pathLink = (p) => `<span class="path-link" data-path="${esc(p)}" title="Preview or open ${esc(p)}">${esc(p)}</span>`;
+  function undoHTML(item) {
+    if (item.undo === "reverted") return `<span class="undone">Undone</span>`;
+    if (item.undo === "ready" && item.status === "done" && item.id) return `<button class="undo-btn" type="button" data-undo="${esc(item.id)}" title="Put the file back the way it was before this change">${icon("undo")}<span>Undo</span></button>`;
+    return "";
+  }
   function toolHTML(item) {
     if (item.name === "delegate") return delegateHTML(item);
     const [ic, verb, verbIng] = TOOLS[item.name] || ["terminal", item.name, item.name];
     const running = item.status === "pending";
     const cls = running ? "running" : item.status === "error" ? "error" : "done";
     const meta = item.meta || {};
+    const path = FILE_TOOLS.has(item.name) ? meta.path || item.summary : "";
     let body = "", extra = "";
-    if (item.name === "edit_file" && Array.isArray(meta.diff) && meta.diff.length) {
+    if (running && item.live) {
+      body = liveBlock(item);
+    } else if (item.name === "edit_file" && Array.isArray(meta.diff) && meta.diff.length) {
       extra = MD.diffStat(meta.diff).html;
-      body = `<div class="tb-head"><span>${esc(meta.path)}</span><button class="copy" type="button" data-copy-diff>${icon("copy")}<span>Copy</span></button></div>${MD.diffHTML(meta.diff)}`;
+      body = `<div class="tb-head">${pathLink(meta.path)}<button class="copy" type="button" data-copy-diff>${icon("copy")}<span>Copy</span></button></div>${MD.diffHTML(meta.diff)}`;
       if (item.status === "error") body += outputBlock(item, "Error");
     } else {
       if (item.name === "write_file" && meta.lines) extra = `<span class="diff-stat"><span class="a">+${meta.lines}</span></span>`;
-      body = outputBlock(item);
+      body = outputBlock(item, path && item.status !== "error" ? path : "");
+      if (path && body) body = body.replace(`<span>${esc(path)}</span>`, pathLink(path));
     }
-    const open = isOpen(item._key, false);
-    return `<details class="tool ${cls}${enter(item._key)}" data-key="${item._key}"${open ? " open" : ""}>
-      <summary><span class="ticon">${icon(ic)}</span><span class="verb">${esc(running ? verbIng : verb)}</span><span class="arg" title="${esc(item.summary)}">${esc(item.summary)}</span>${extra}${timeBadge(item)}${running || item.status === "error" ? statusPill(item) : ""}${body ? icon("chev").replace("<svg", '<svg class="chev"') : ""}</summary>
+    const open = isOpen(item._key, running && !!item.live);
+    return `<details class="tool ${cls}${item.undo === "reverted" ? " reverted" : ""}${enter(item._key)}" data-key="${item._key}"${open ? " open" : ""}>
+      <summary><span class="ticon">${icon(ic)}</span><span class="verb">${esc(running ? verbIng : verb)}</span><span class="arg" title="${esc(item.summary)}">${esc(item.summary)}</span>${extra}${undoHTML(item)}${timeBadge(item)}${running || item.status === "error" ? statusPill(item) : ""}${body ? icon("chev").replace("<svg", '<svg class="chev"') : ""}</summary>
       ${body ? `<div class="tool-body">${body}</div>` : ""}</details>`;
   }
 
@@ -301,7 +345,7 @@
     return `<div class="web">${icon("globe")}<span>${esc(verb)} ${esc(item.summary)}</span></div>`;
   }
 
-  const collapsible = (it) => it.kind === "web" || (it.kind === "tool" && it.status === "done" && it.name !== "delegate");
+  const collapsible = (it) => it.kind === "web" || (it.kind === "tool" && it.status === "done" && it.name !== "delegate" && !it.undo);
 
   function groupHTML(run) {
     const counts = new Map();
@@ -317,7 +361,7 @@
     return `<details class="tool group" data-key="${key}"${open ? " open" : ""}>
       <summary><span class="stack">${icons.map((i) => `<span class="ticon">${icon(i)}</span>`).join("")}</span>
         <span class="verb">${run.length} steps</span><span class="arg" style="font-family:var(--font-text)">${esc(phrases.join(", "))}</span>
-        ${total ? `<span class="time">${fmtDur(total)}</span>` : ""}${icon("chev").replace("<svg", '<svg class="chev"')}</summary>
+        ${total >= 0.1 ? `<span class="time">${fmtDur(total)}</span>` : ""}${icon("chev").replace("<svg", '<svg class="chev"')}</summary>
       <div class="group-list">${run.map((it) => (it.kind === "web" ? webHTML(it) : toolHTML(it))).join("")}</div></details>`;
   }
 
@@ -362,6 +406,52 @@
     return -1;
   }
 
+  // Reasoning above a reply: open while it streams in, a closed disclosure afterwards.
+  function thoughtHTML(it) {
+    if (!it.thinking) return "";
+    const streaming = it.live && !it.text && !it.thinkMs;
+    const secs = Math.max(1, Math.round((it.thinkMs || 0) / 1000));
+    const label = streaming ? "Thinking…" : it.thinkMs ? `Thought for ${secs < 60 ? `${secs}s` : fmtDur(secs)}` : "Reasoning";
+    const key = "th" + it._idx;
+    const open = streaming || isOpen(key, false);
+    return `<details class="thought${streaming ? " live" : ""}" data-key="${key}"${open ? " open" : ""}><summary>${streaming ? '<span class="spinner" aria-hidden="true"></span>' : icon("thought")}<span>${label}</span></summary><div class="thought-body">${esc(streaming ? it.thinking.slice(-2000) : it.thinking)}</div></details>`;
+  }
+  function picsHTML(it) {
+    const n = it.localPics ? it.localPics.length : it.images || 0;
+    if (!n) return "";
+    const src = (k) => (it.localPics ? it.localPics[k] : `/api/image?s=${encodeURIComponent(S.session.id)}&msg=${it.msg}&n=${k}&t=${encodeURIComponent(TOKEN)}`);
+    return `<div class="bubble-pics">${Array.from({ length: n }, (_, k) => `<img src="${esc(src(k))}" alt="Picture ${k + 1}" data-pic loading="lazy">`).join("")}</div>`;
+  }
+
+  // The thread is drawn as keyed chunks; only the chunks that changed are replaced, so a
+  // selection, a scrolled code block or an open menu elsewhere survives a live update.
+  function patchThread(chunks) {
+    const old = new Map();
+    for (const el of [...thread.children]) {
+      if (el.dataset.chunk) old.set(el.dataset.chunk, el);
+      else el.remove();
+    }
+    let prev = null;
+    for (const c of chunks) {
+      let el = old.get(c.key);
+      if (!el || el._html !== c.html) {
+        const tpl = document.createElement("template");
+        tpl.innerHTML = c.html.trim();
+        const fresh = tpl.content.firstElementChild;
+        fresh.dataset.chunk = c.key;
+        fresh._html = c.html;
+        linkPaths(fresh);
+        if (el) el.replaceWith(fresh);
+        el = fresh;
+      }
+      old.delete(c.key);
+      const want = prev ? prev.nextElementSibling : thread.firstElementChild;
+      if (want !== el) thread.insertBefore(el, want);
+      prev = el;
+    }
+    for (const el of old.values()) el.remove();
+  }
+
   function renderThread() {
     const items = S.items || [];
     const approvals = S.approvals || [];
@@ -373,51 +463,67 @@
     let n = 0;
     items.forEach((it, i) => { it._idx = i; if (it.kind === "tool") it._key = "t" + n++; });
     const lastUser = lastIndex(items, (it) => it.kind === "user");
-    const lastAi = lastIndex(items, (it) => it.kind === "assistant");
-    let html = "", steps = [];
-    const flush = () => { if (steps.length) { html += stepsHTML(steps); steps = []; } };
+    const lastAi = lastIndex(items, (it) => it.kind === "assistant" && it.text);
+    const chunks = [];
+    let steps = [];
+    const add = (key, html) => chunks.push({ key, html });
+    const flush = () => { if (steps.length) { add("s" + steps[0]._idx, stepsHTML(steps)); steps = []; } };
     items.forEach((it, i) => {
       if (it.kind === "tool" || it.kind === "web") { steps.push(it); return; }
       flush();
       if (it.kind === "user") {
         if (i === editing) {
-          html += `<div class="msg-user" data-idx="${i}"><div class="edit-box"><textarea id="editBox" aria-label="Edit your message">${esc(it.text)}</textarea>
-            <div class="actions"><button class="btn ghost small" type="button" data-act="edit-cancel">Cancel</button><button class="btn primary small" type="button" data-act="edit-send">Send</button></div></div></div>`;
+          add("u" + i, `<div class="msg-user" data-idx="${i}"><div class="edit-box"><textarea id="editBox" aria-label="Edit your message">${esc(it.text)}</textarea>
+            <div class="actions"><button class="btn ghost small" type="button" data-act="edit-cancel">Cancel</button><button class="btn primary small" type="button" data-act="edit-send">Send</button></div></div></div>`);
           return;
         }
-        const canEdit = i === lastUser && !S.running;
-        html += `<div class="msg-user" data-idx="${i}"><div class="bubble">${esc(it.text)}</div>
-          <div class="msg-actions"><button class="act" type="button" data-act="copy-msg" data-idx="${i}">${icon("copy")}<span>Copy</span></button>${canEdit ? `<button class="act" type="button" data-act="edit">${icon("edit")}<span>Edit</span></button>` : ""}</div></div>`;
+        const canEdit = i === lastUser && !S.running && !it.images;
+        add("u" + i, `<div class="msg-user" data-idx="${i}">${picsHTML(it)}<div class="bubble">${esc(it.text)}</div>
+          <div class="msg-actions">${it.text ? `<button class="act" type="button" data-act="copy-msg" data-idx="${i}">${icon("copy")}<span>Copy</span></button>` : ""}${canEdit ? `<button class="act" type="button" data-act="edit">${icon("edit")}<span>Edit</span></button>` : ""}</div></div>`);
       } else if (it.kind === "assistant") {
         const live = it.live;
-        const think = live && it.thinking ? `<div class="thinking-text">${esc(it.thinking.slice(-1200))}</div>` : "";
         const canRetry = i === lastAi && i > lastUser && !S.running;
-        const actions = live ? "" : `<div class="msg-actions"><button class="act" type="button" data-act="copy-msg" data-idx="${i}">${icon("copy")}<span>Copy</span></button>${canRetry ? `<button class="act" type="button" data-act="retry">${icon("retry")}<span>Retry</span></button>` : ""}</div>`;
-        html += `<div class="msg-ai" data-idx="${i}"${live ? " data-live" : ""}><img src="logo.svg" alt=""><div class="msg-body"><div class="md${live && it.text ? " streaming" : ""}">${think}${md(it.text || "")}</div>${actions}</div></div>`;
+        const actions = live || !it.text ? "" : `<div class="msg-actions"><button class="act" type="button" data-act="copy-msg" data-idx="${i}">${icon("copy")}<span>Copy</span></button>${canRetry ? `<button class="act" type="button" data-act="retry">${icon("retry")}<span>Retry</span></button>` : ""}</div>`;
+        add("m" + i, `<div class="msg-ai" data-idx="${i}"${live ? " data-live" : ""}><img src="logo.svg" alt=""><div class="msg-body">${thoughtHTML(it)}<div class="md${live && it.text ? " streaming" : ""}">${md(it.text || "")}</div>${actions}</div></div>`);
       } else if (it.kind === "notice") {
-        html += `<div class="notice">${esc(it.message)}</div>`;
+        add("n" + i, `<div class="notice">${esc(it.message)}</div>`);
       } else if (it.kind === "resolved") {
-        html += `<div class="resolved ${it.ok ? "ok" : "no"}">${icon(it.ok ? "check" : "x")}<span>${esc(it.text)}</span></div>`;
+        add("r" + i, `<div class="resolved ${it.ok ? "ok" : "no"}">${icon(it.ok ? "check" : "x")}<span>${esc(it.text)}</span></div>`);
       }
     });
     flush();
-    html += approvals.map(approvalHTML).join("");
+    for (const a of approvals) add("a" + a.id, approvalHTML(a));
     const last = items[items.length - 1];
     const busy = last && ((last.kind === "assistant" && last.live && (last.text || last.thinking)) || (last.kind === "tool" && last.status === "pending"));
-    if (S.running && !approvals.length && !busy) html += '<div class="typing" role="status"><span class="spinner" aria-hidden="true"></span>Working…</div>';
+    if (S.running && !approvals.length && !busy) add("typing", '<div class="typing" role="status"><span class="spinner" aria-hidden="true"></span>Working…</div>');
     if (lastError) {
-      html += `<div class="error-card"><div><strong>The reply stopped with an error.</strong> ${esc(lastError)}</div>
-        ${lastUser >= 0 && !S.running ? `<div class="actions"><button class="btn small" type="button" data-act="retry">${icon("retry")}Try again</button></div>` : ""}</div>`;
+      add("err", `<div class="error-card"><div><strong>The reply stopped with an error.</strong> ${esc(lastError)}</div>
+        ${lastUser >= 0 && !S.running ? `<div class="actions"><button class="btn small" type="button" data-act="retry">${icon("retry")}Try again</button></div>` : ""}</div>`);
     }
     const stick = nearBottom();
-    thread.innerHTML = html;
+    if (thread.querySelector(".welcome, .error-card:not([data-chunk])")) thread.innerHTML = "";
+    patchThread(chunks);
     enterQuiet = false;
     markCursor();
     if (stick) toBottom(true);
     if (editing >= 0) {
       const box = $("editBox");
-      if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
+      if (box && document.activeElement !== box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
     }
+  }
+
+  // File paths written in backticks can be previewed, opened or shown in their folder.
+  const PATH_EXT = /\.(txt|md|markdown|json|jsonc|ya?ml|toml|ini|cfg|conf|csv|tsv|log|xml|html?|css|scss|js|mjs|cjs|jsx|tsx?|py|rb|php|java|kt|go|rs|c|h|cpp|hpp|cs|swift|sh|bash|zsh|ps1|bat|cmd|sql|lua|vue|svelte|pdf|png|jpe?g|gif|svg|webp|ico|docx?|xlsx?|pptx?|odt|ods|zip|mp3|mp4|wav|env|lock|gitignore)$/i;
+  function looksLikePath(t) {
+    if (!t || t.length > 260 || /\n|:\/\/|^[-$>]|\s{2}|[<>|"*?]/.test(t)) return false;
+    if (/^(~|\.{1,2}|[A-Za-z]:)?[\\/]/.test(t) && /[\w-]/.test(t)) return !/\s/.test(t) || /[\\/]/.test(t);
+    return !/\s/.test(t) && (/[\\/]/.test(t) || PATH_EXT.test(t)) && /^[\w.~-]/.test(t);
+  }
+  function linkPaths(root) {
+    root.querySelectorAll(".md :not(pre) > code").forEach((c) => {
+      const t = c.textContent.trim();
+      if (looksLikePath(t)) { c.classList.add("path-link"); c.dataset.path = t; c.title = "Preview, open or show in its folder"; }
+    });
   }
 
   function markCursor() {
@@ -439,9 +545,12 @@
       const el = thread.querySelector(".msg-ai[data-live] .md");
       if (!it || !it.live || !el) { renderThread(); return; }
       const stick = nearBottom();
-      const think = it.thinking ? `<div class="thinking-text">${esc(it.thinking.slice(-1200))}</div>` : "";
+      const th = el.parentElement.querySelector(".thought");
+      if (it.thinking && (!th || th.classList.contains("live") !== (!it.text && !it.thinkMs))) { renderThread(); return; }
+      if (th && th.classList.contains("live")) th.querySelector(".thought-body").textContent = it.thinking.slice(-2000);
       el.classList.toggle("streaming", !!it.text);
-      el.innerHTML = think + MD.render(it.text);
+      el.innerHTML = MD.render(it.text);
+      linkPaths(el);
       markCursor();
       if (stick) toBottom(true);
     });
@@ -465,11 +574,11 @@
     return esc(text.slice(0, i)) + `<mark>${esc(text.slice(i, i + q.length))}</mark>` + esc(text.slice(i + q.length));
   }
   // Pinned chats sit in their own group at the top of the list (kept in this browser).
-  let pins = store.get("aqua-pins", []);
+  let pins = store.get("skein-pins", []);
   const isPinned = (id) => pins.includes(id);
   function togglePin(id) {
     pins = isPinned(id) ? pins.filter((x) => x !== id) : [id, ...pins];
-    store.set("aqua-pins", pins);
+    store.set("skein-pins", pins);
     renderSessions();
     if (thread.querySelector(".welcome")) renderThread();
   }
@@ -482,12 +591,36 @@
         <button class="session-btn" type="button" data-session="${esc(s.id)}" title="${esc(s.snippet || s.title)}">${pin}<span>${highlightMatch(s.title, q)}</span></button>
         <button class="session-more" type="button" data-more="${esc(s.id)}" aria-label="More for ${esc(s.title)}" aria-haspopup="menu">${icon("dots")}</button></div>`;
   }
+  // Searching the list looks at titles at once, then inside every chat (what you wrote,
+  // its replies, the commands it ran) and adds those as "In messages".
+  let found = { q: "", results: [] }, findTimer = 0;
+  function searchChats(q) {
+    clearTimeout(findTimer);
+    if (q.length < 2) { found = { q: "", results: [] }; return; }
+    if (found.q === q) return;
+    findTimer = setTimeout(async () => {
+      try {
+        const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
+        found = { q, results: r.results };
+        if ($("sessionSearch").value.trim().toLowerCase() === q) renderSessions();
+      } catch { /* the titles still match */ }
+    }, 220);
+  }
+  function foundHTML(q, shown) {
+    if (q.length < 2) return "";
+    if (found.q !== q) return `<p class="searching">Searching inside chats…</p>`;
+    const extra = found.results.filter((r) => !shown.has(r.id));
+    if (!extra.length) return "";
+    return `<p class="group-label">In messages</p><div class="found">${extra.map((r) => `<div class="session${r.id === S.session.id ? " active" : ""}" data-id="${esc(r.id)}"><button class="session-btn" type="button" data-session="${esc(r.id)}" title="${esc(r.match || r.title)}"><span>${esc(r.title)}</span>${r.match ? `<small>${highlightMatch(r.match, q)}</small>` : ""}</button></div>`).join("")}</div>`;
+  }
   function renderSessions() {
     const q = $("sessionSearch").value.trim().toLowerCase();
     let list = S.sessions || [];
     if (q) list = list.filter((s) => s.title.toLowerCase().includes(q) || (s.snippet || "").toLowerCase().includes(q));
+    searchChats(q);
     if (!list.length) {
-      $("sessions").innerHTML = `<p class="sessions-empty">${q ? "No chats match." : "Your chats will appear here."}</p>`;
+      const more = foundHTML(q, new Set());
+      $("sessions").innerHTML = more || `<p class="sessions-empty">${q ? "No chats match." : "Your chats will appear here."}</p>`;
       return;
     }
     const pinned = pins.map((id) => list.find((s) => s.id === id)).filter(Boolean);
@@ -497,13 +630,14 @@
       if (g !== group) { html += `<p class="group-label">${g}</p>`; group = g; }
       html += sessionRow(s, q, g);
     }
+    if (q) html += foundHTML(q, new Set(list.map((x) => x.id)));
     $("sessions").innerHTML = html;
     const box = $("renameBox");
     if (box) { box.focus(); box.select(); }
   }
 
   // ---- chats kept open as tabs, in the order they were opened (kept in this browser) ----
-  let tabs = store.get("aqua-tabs", []);
+  let tabs = store.get("skein-tabs", []);
   const MAX_TABS = 8;
   function renderTabs() {
     const known = new Map((S.sessions || []).map((x) => [x.id, x]));
@@ -511,7 +645,7 @@
     tabs = tabs.filter((id) => known.has(id));
     if (known.has(cur) && !tabs.includes(cur)) tabs.push(cur);
     while (tabs.length > MAX_TABS) tabs.splice(tabs.findIndex((id) => id !== cur), 1);
-    store.set("aqua-tabs", tabs);
+    store.set("skein-tabs", tabs);
     const bar = $("chatTab").parentElement;
     bar.querySelectorAll(".tab.extra").forEach((el) => el.remove());
     const at = tabs.indexOf(cur);
@@ -528,7 +662,7 @@
       bar.insertBefore(el, $("panelTab"));
     });
   }
-  function closeTab(id) { tabs = tabs.filter((x) => x !== id); store.set("aqua-tabs", tabs); renderTabs(); }
+  function closeTab(id) { tabs = tabs.filter((x) => x !== id); store.set("skein-tabs", tabs); renderTabs(); }
 
   function workText() {
     const sec = Math.max(0, Math.floor((Date.now() - (turnStarted || Date.now())) / 1000));
@@ -568,10 +702,16 @@
       ? `${BRAND.name} asks before it runs commands or changes files. Click to let it act on its own.`
       : `${BRAND.name} runs commands and changes files without asking. Click to make it ask first.`;
     $("chatTitle").textContent = S.session.title || "New chat";
-    const u = S.usage || {};
-    const total = (u.input || 0) + (u.output || 0) + (u.cache_read || 0) + (u.cache_write || 0);
-    $("usagePill").hidden = !total;
-    $("usageText").textContent = fmtNum(total);
+    const ctx = S.context || {};
+    const pct = ctx.limit ? Math.min(100, Math.round((ctx.tokens / ctx.limit) * 100)) : 0;
+    const cost = costOf(S.usage);
+    $("usagePill").hidden = !ctx.tokens;
+    $("ctxBar").firstElementChild.style.width = `${Math.max(pct, ctx.tokens ? 2 : 0)}%`;
+    $("ctxBar").classList.toggle("high", pct >= 80);
+    $("usageText").textContent = local || cost == null ? `${pct}%` : `${pct}% · ${fmtCost(cost)}`;
+    $("usagePill").title = local
+      ? `The model's memory of this chat is ${pct}% full (${fmtNum(ctx.tokens)} of ${fmtNum(ctx.limit)} tokens). Near 100% it starts forgetting the beginning: start a new chat, or raise the context size in Settings.`
+      : `This chat fills ${pct}% of Claude's context (${fmtNum(ctx.tokens)} of ${fmtNum(ctx.limit)} tokens).${cost != null ? ` About ${fmtCost(cost)} so far.` : ""}`;
     input.placeholder = BRAND.placeholder || `Message ${BRAND.name}`;
     updateDocTitle();
     markRail();
@@ -606,11 +746,13 @@
     try {
       next = await api("/api/state");
     } catch (e) {
-      thread.innerHTML = `<div class="error-card"><div><strong>Can't reach ${esc(BRAND.name)}.</strong> ${esc(e.message)}. Open it again from the ${esc(BRAND.name)} shortcut, or run <code>aqua ui</code>.</div></div>`;
+      thread.innerHTML = `<div class="error-card"><div><strong>Can't reach ${esc(BRAND.name)}.</strong> ${esc(e.message)}. Open it again from the ${esc(BRAND.name)} shortcut, or run <code>skein ui</code>.</div></div>`;
       return;
     }
     // Keep short notes ("Stopped.", "Allowed") that only exist on this page.
     if (S && S.session.id === next.session.id) {
+      const times = new Map(S.items.filter((it) => it.thinkMs && it.thinking).map((it) => [it.thinking.trim(), it.thinkMs]));
+      for (const it of next.items) if (it.thinking && times.has(it.thinking.trim())) it.thinkMs = times.get(it.thinking.trim());
       const notes = [];
       let real = 0;
       for (const it of S.items) {
@@ -629,10 +771,29 @@
     }
     if (next.running && !turnStarted) turnStarted = Date.now();
     S = next;
+    if (!syncReady) adoptUi(S.ui);
     loadDraft(S.session.id);
     renderAll();
     if (thread.querySelector(".welcome")) scroll.scrollTop = 0;
     else if (scrollDown) toBottom(true);
+  }
+
+  // The first time the page loads: take pins, tabs, drafts and recent folders from
+  // ~/.skein/ui-state.json, or hand this browser's over if the file has none yet.
+  function adoptUi(ui) {
+    ui = ui || {};
+    const push = {};
+    for (const [k, key] of Object.entries(SYNCED)) {
+      if (ui[key] !== undefined) { try { localStorage.setItem(k, JSON.stringify(ui[key])); } catch { /* blocked */ } }
+      else { const local = store.get(k, undefined); if (local !== undefined) push[key] = local; }
+    }
+    pins = store.get("skein-pins", []);
+    tabs = store.get("skein-tabs", []);
+    const d = store.get("skein-drafts", {});
+    for (const k of Object.keys(drafts)) delete drafts[k];
+    Object.assign(drafts, d);
+    syncReady = true;
+    if (Object.keys(push).length) api("/api/ui", push).catch(() => { /* kept in this browser anyway */ });
   }
 
   // =====================================================================
@@ -643,14 +804,14 @@
     const it = lastItem();
     if (it && it.kind === "assistant" && it.live) {
       it.live = false;
-      it.thinking = "";
-      if (!it.text.trim()) S.items.pop();
+      if (it.thinkStart && !it.thinkMs) it.thinkMs = Date.now() - it.thinkStart;
+      if (!it.text.trim() && !it.thinking) S.items.pop();
     }
   }
   function liveAssistant() {
     let it = lastItem();
-    if (it && it.kind === "assistant") {
-      if (!it.live) { it.live = true; it.thinking = ""; it.sep = !!it.text; }
+    if (it && it.kind === "assistant" && (it.live || !it.thinking || !it.text)) {
+      if (!it.live) { it.live = true; it.sep = !!it.text; }
       return it;
     }
     it = { kind: "assistant", text: "", thinking: "", live: true };
@@ -658,6 +819,9 @@
     renderThread();
     return it;
   }
+  const pendingTool = () => S.items.find((x) => x.kind === "tool" && x.status === "pending" && x.started);
+  // The card a live event is about: by its id (also after a reload mid-step), else the running one.
+  const toolFor = (ev) => (ev.id && S.items.find((x) => x.kind === "tool" && x.id === ev.id && x.status === "pending")) || pendingTool();
   function pushNote(note) { note.transient = true; S.items.push(note); }
 
   const handlers = {
@@ -677,24 +841,45 @@
     text(ev) {
       const it = liveAssistant();
       if (it.sep) { it.text += "\n\n"; it.sep = false; }
+      if (it.thinkStart && !it.thinkMs) it.thinkMs = Date.now() - it.thinkStart;
       it.text += ev.delta;
       paintLive();
     },
-    thinking(ev) { liveAssistant().thinking += ev.delta; paintLive(); },
+    thinking(ev) {
+      let it = liveAssistant();
+      if (it.text) { endLive(); it = { kind: "assistant", text: "", thinking: "", live: true }; S.items.push(it); }
+      if (!it.thinkStart) it.thinkStart = Date.now();
+      it.thinking += ev.delta;
+      paintLive();
+    },
     block_end() { endLive(); renderThread(); },
     tool_call(ev) {
       endLive();
-      S.items.push({ kind: "tool", name: ev.name, summary: ev.summary, meta: ev.meta || {}, status: "pending", output: "", started: Date.now() });
+      S.items.push({ kind: "tool", id: ev.id || "", name: ev.name, summary: ev.summary, meta: ev.meta || {}, status: "pending", output: "", live: "", started: Date.now() });
       renderThread();
       toBottom();
     },
+    // A running step's output, as it arrives: only that card's box is touched.
+    tool_output(ev) {
+      const it = toolFor(ev);
+      if (!it) return;
+      const first = !it.live;
+      it.live = ((it.live || "") + ev.delta).slice(-20000);
+      const card = it._key && thread.querySelector(`details[data-key="${it._key}"]`);
+      const box = card && card.querySelector(".live-out span");
+      if (first || !box) { renderThread(); toBottom(); return; }
+      box.textContent = it.live.slice(-6000).replace(/\n$/, "");
+    },
     tool_result(ev) {
-      const it = S.items.find((x) => x.kind === "tool" && x.status === "pending" && x.started);
+      const it = toolFor(ev);
       if (it) {
         it.status = ev.is_error ? "error" : "done";
         it.is_error = ev.is_error;
         it.output = ev.output;
         it.elapsed = ev.elapsed;
+        it.live = "";
+        if (ev.id) it.id = ev.id;
+        if (ev.undo) it.undo = ev.undo;
       }
       renderThread();
       toBottom();
@@ -726,6 +911,7 @@
       lastError = ev.error || null;
       S.running = false;
       if (ev.usage) S.usage = ev.usage;
+      if (ev.context != null && S.context) S.context.tokens = ev.context;
       const long = Date.now() - turnStarted > 12000;
       if (document.hidden) doneUnseen = true;
       await refresh(true);
@@ -738,9 +924,9 @@
   };
 
   function notify(title, body) {
-    if (!store.get("aqua-notify", false) || !("Notification" in window) || Notification.permission !== "granted") return;
+    if (!store.get("skein-notify", false) || !("Notification" in window) || Notification.permission !== "granted") return;
     try {
-      const n = new Notification(title, { body, icon: "favicon.png", tag: "aqua" });
+      const n = new Notification(title, { body, icon: "favicon.png", tag: "skein" });
       n.onclick = () => { window.focus(); n.close(); };
     } catch { /* not allowed here */ }
   }
@@ -791,11 +977,12 @@
   // Composer
   // =====================================================================
   let attachments = [];
-  const promptHistory = store.get("aqua-history", []);
+  const promptHistory = store.get("skein-history", []);
   let histIdx = -1;
 
   function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 240) + "px"; }
   function updateSend() { $("send").disabled = !input.value.trim() && !attachments.length; }
+  const pictures = () => attachments.filter((a) => a.image);
 
   function fenceFor(text) {
     const longest = Math.max(2, ...(text.match(/`+/g) || []).map((s) => s.length));
@@ -804,6 +991,7 @@
   function composeMessage() {
     let text = input.value.trim();
     for (const a of attachments) {
+      if (a.image) continue;
       const ext = (a.name.match(/\.([\w]+)$/) || [, ""])[1].toLowerCase();
       const f = fenceFor(a.text);
       text += `${text ? "\n\n" : ""}${a.name}:\n${f}${ext}\n${a.text.replace(/\n$/, "")}\n${f}`;
@@ -812,7 +1000,7 @@
   }
 
   // Drafts: what you typed stays with its chat, even after a reload.
-  const drafts = store.get("aqua-drafts", {});
+  const drafts = store.get("skein-drafts", {});
   let draftFor = null, draftTimer = 0;
   function saveDraft() {
     clearTimeout(draftTimer);
@@ -823,7 +1011,7 @@
       const keys = Object.keys(drafts);
       for (const k of keys.slice(0, Math.max(0, keys.length - 50))) delete drafts[k];
     } else delete drafts[draftFor];
-    store.set("aqua-drafts", drafts);
+    store.set("skein-drafts", drafts);
   }
   function loadDraft(id) {
     if (draftFor === id) return;
@@ -837,37 +1025,39 @@
   // Queue: what you send while it works goes out when the reply ends.
   let queue = [];
   let stopAsked = false;
+  // Each queued entry: { text, pics } (pics: pictures waiting to go with it).
   function renderQueue() {
-    $("queue").innerHTML = queue.map((t, i) =>
-      `<div class="queued-msg"><b>Next</b><span title="Click to edit">${esc(t.replace(/\s+/g, " "))}</span><button class="icon-btn" type="button" data-unqueue="${i}" aria-label="Remove from the queue" title="Remove">${icon("x")}</button></div>`).join("");
+    $("queue").innerHTML = queue.map((q, i) =>
+      `<div class="queued-msg"><b>Next</b><span title="Click to edit">${q.pics.length ? `${icon("image")} ` : ""}${esc((q.text || `${q.pics.length} picture${q.pics.length === 1 ? "" : "s"}`).replace(/\s+/g, " "))}</span><button class="icon-btn" type="button" data-unqueue="${i}" aria-label="Remove from the queue" title="Remove">${icon("x")}</button></div>`).join("");
+  }
+  function giveBack(q) {
+    input.value = [q.text, input.value].filter((x) => x && x.trim()).join("\n\n");
+    attachments.push(...q.pics);
+    renderAttachments();
+    autosize(); updateSend(); saveDraft();
   }
   function sendQueued() {
     if (!queue.length || (S && S.running)) return;
     if (stopAsked || lastError) {
       // The reply didn't finish: hand the queued words back instead of sending them blind.
-      input.value = [...queue, input.value].filter((x) => x.trim()).join("\n\n");
-      queue = [];
+      queue.splice(0).reverse().forEach(giveBack);
       renderQueue();
-      autosize(); updateSend(); saveDraft();
       toast("Your queued message is back in the box. Send it when you're ready.");
       stopAsked = false;
       return;
     }
     const next = queue.shift();
     renderQueue();
-    post(next);
+    post(next.text, next.pics);
   }
   $("queue").addEventListener("click", (e) => {
     const rm = e.target.closest("[data-unqueue]");
     const row = e.target.closest(".queued-msg");
     if (!row) return;
     const i = rm ? +rm.dataset.unqueue : [...$("queue").children].indexOf(row);
-    const [text] = queue.splice(i, 1);
+    const [q] = queue.splice(i, 1);
     renderQueue();
-    if (!rm) {
-      input.value = text + (input.value.trim() ? "\n\n" + input.value : "");
-      autosize(); updateSend(); saveDraft(); input.focus();
-    }
+    if (!rm) { giveBack(q); input.focus(); }
   });
   function stopReply() {
     if (!S || !S.running) return;
@@ -876,41 +1066,42 @@
   }
 
   async function send(text) {
+    if (!S) return;  // not connected yet (or opened without its link)
+    const pics = text === undefined ? pictures() : [];
     text = (text ?? composeMessage()).trim();
-    if (!text) return;
+    if (!text && !pics.length) return;
     closeSuggest();
     if (input.value.trim()) {
       const typed = input.value.trim();
       if (promptHistory[0] !== typed) promptHistory.unshift(typed);
       promptHistory.length = Math.min(promptHistory.length, 100);
-      store.set("aqua-history", promptHistory);
+      store.set("skein-history", promptHistory);
     }
     histIdx = -1;
     input.value = "";
     attachments = [];
     renderAttachments();
     autosize(); updateSend(); saveDraft();
-    if (S && S.running) { queue.push(text); renderQueue(); return; }
-    await post(text);
+    if (S && S.running) { queue.push({ text, pics }); renderQueue(); return; }
+    await post(text, pics);
   }
-  async function post(text) {
+  async function post(text, pics = []) {
     lastError = null;
     turnStarted = Date.now();
-    const opt = { kind: "user", text, optimistic: true };
+    const opt = { kind: "user", text, optimistic: true, localPics: pics.length ? pics.map((p) => p.url) : null };
     S.items.push(opt);
     S.running = true;
     setRunning(true);
     renderThread();
     toBottom(true);
     try {
-      await api("/api/chat", { text });
+      await api("/api/chat", { text, images: pics.map((p) => ({ media_type: p.type, data: p.data })) });
     } catch (e) {
       S.items = S.items.filter((x) => x !== opt);
       S.running = false;
       setRunning(false);
       renderThread();
-      input.value = text + (input.value.trim() ? "\n\n" + input.value : "");
-      autosize(); updateSend(); saveDraft();
+      giveBack({ text, pics });
       toast(e.message);
     }
   }
@@ -950,6 +1141,8 @@
   // A long paste becomes an attachment, so the box stays readable.
   let pasteN = 0;
   input.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files || [])].filter((f) => IMAGE_TYPES.includes(f.type));
+    if (files.length) { e.preventDefault(); addFiles(files); return; }  // a pasted screenshot
     const text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
     const lines = text.split("\n").length;
     if (text.length < 2500 && lines < 40) return;
@@ -992,9 +1185,16 @@
     { cmd: "model", desc: "Switch model", icon: "cube", run: () => openModelMenu($("modelPill")) },
     { cmd: "retry", desc: "Run your last message again", icon: "retry", run: () => retry() },
     { cmd: "theme", desc: "Switch between light, dark and system", icon: "moon", run: () => cycleTheme() },
-    { cmd: "settings", desc: "Settings", icon: "sidebar", run: () => openPanel("settings") },
+    { cmd: "settings", desc: "Settings", icon: "sliders", run: () => openPanel("settings") },
   ];
   let suggest = null; // { kind, items, active, el }
+  let teamStatus = null; // helper key -> installed?
+  async function loadTeam() {
+    if (loadTeam.busy) return loadTeam.busy;
+    loadTeam.busy = api("/api/team").then((t) => { teamStatus = Object.fromEntries(t.helpers.map((h) => [h.key, h.installed])); return t; })
+      .catch(() => null).finally(() => { loadTeam.busy = null; });
+    return loadTeam.busy;
+  }
   function closeSuggest() { if (suggest) { suggest.el.remove(); suggest = null; } }
   function updateSuggest() {
     const v = input.value;
@@ -1009,7 +1209,9 @@
     } else if (at) {
       kind = "at";
       const q = at[2].toLowerCase();
-      list = HELPERS.filter((h) => h.key.startsWith(q) || h.name.toLowerCase().startsWith(q));
+      if (!teamStatus) loadTeam().then(() => { if (suggest && suggest.kind === "at") updateSuggest(); });
+      const ready = (h) => (teamStatus ? (teamStatus[h.key] ? 0 : 1) : 0);
+      list = HELPERS.filter((h) => h.key.startsWith(q) || h.name.toLowerCase().startsWith(q)).sort((a, b) => ready(a) - ready(b));
     }
     if (!kind || !list.length) { closeSuggest(); return; }
     const active = suggest && suggest.kind === kind ? Math.min(suggest.active, list.length - 1) : 0;
@@ -1031,7 +1233,7 @@
     const label = kind === "slash" ? "Commands" : "Hand this to a helper";
     suggest.el.innerHTML = `<div class="menu-label">${label}</div>` + list.map((it, i) => kind === "slash"
       ? `<button class="menu-item${i === active ? " active" : ""}" type="button" data-i="${i}" role="option">${icon(it.icon)}<span class="mi-main"><code>/${esc(it.cmd)}</code><small>${esc(it.desc)}</small></span></button>`
-      : `<button class="menu-item${i === active ? " active" : ""}" type="button" data-i="${i}" role="option"><span class="who who-${it.key}" style="width:24px;height:24px;border-radius:7px;display:grid;place-items:center;color:#fff;background:var(--who);font:700 12px var(--font-display)">${esc(it.letter)}</span><span class="mi-main"><span>@${esc(it.key)} <small style="display:inline">· ${esc(it.name)} by ${esc(it.maker)}</small></span><small>${esc(it.note)}</small></span></button>`).join("");
+      : `<button class="menu-item${i === active ? " active" : ""}" type="button" data-i="${i}" role="option"><span class="who who-${it.key}" style="width:24px;height:24px;border-radius:var(--r-sm);display:grid;place-items:center;color:#fff;background:var(--who);font:600 12px var(--font-display)">${esc(it.letter)}</span><span class="mi-main"><span>@${esc(it.key)} <small style="display:inline">· ${esc(it.name)} by ${esc(it.maker)}</small></span><small>${esc(it.note)}</small></span>${teamStatus ? `<span class="helper-tag${teamStatus[it.key] ? " ok" : ""}">${teamStatus[it.key] ? "Ready" : "Not set up"}</span>` : ""}</button>`).join("");
     const r = $("composerBox").getBoundingClientRect();
     suggest.el.style.left = `${r.left + 8}px`;
     suggest.el.style.width = `${Math.min(380, r.width - 16)}px`;
@@ -1070,14 +1272,25 @@
 
   // ---- attachments and drag-and-drop ----
   const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|log|json|jsonc|yaml|yml|toml|ini|cfg|conf|env|xml|html?|css|scss|js|mjs|cjs|jsx|ts|tsx|py|rb|php|java|kt|go|rs|c|h|cpp|hpp|cs|swift|sh|bash|zsh|ps1|bat|cmd|sql|r|lua|pl|vue|svelte|tex|rst|srt|gitignore|dockerfile)$/i;
+  const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
   function renderAttachments() {
     $("attachments").innerHTML = attachments.map((a, i) =>
-      `<span class="chip" title="${esc(a.label || a.name)}">${icon("file")}<span>${esc(a.label || a.name)}</span><button type="button" data-unattach="${i}" aria-label="Remove ${esc(a.label || a.name)}">${icon("x")}</button></span>`).join("");
+      `<span class="chip${a.image ? " pic" : ""}" title="${esc(a.label || a.name)}">${a.image ? `<img src="${esc(a.url)}" alt="">` : icon("file")}<span>${esc(a.label || a.name)}</span><button type="button" data-unattach="${i}" aria-label="Remove ${esc(a.label || a.name)}">${icon("x")}</button></span>`).join("");
     updateSend();
   }
+  const readAsDataURL = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
   async function addFiles(files) {
     const skipped = [];
     for (const f of files) {
+      if (IMAGE_TYPES.includes(f.type)) {
+        if (f.size > 5e6 || pictures().length >= 8) { skipped.push(f.name || "picture"); continue; }
+        try {
+          const url = await readAsDataURL(f);
+          const n = pictures().length + 1;
+          attachments.push({ image: true, type: f.type, url, data: url.slice(url.indexOf(",") + 1), name: f.name && f.name !== "image.png" ? f.name : `Picture ${n}` });
+        } catch { skipped.push(f.name || "picture"); }
+        continue;
+      }
       const isText = (f.type && /^text\/|json|xml|javascript|yaml|toml|x-sh/.test(f.type)) || TEXT_EXT.test(f.name) || (!f.type && !/\.\w+$/.test(f.name));
       if (!isText || f.size > 200000) { skipped.push(f.name); continue; }
       try {
@@ -1088,7 +1301,7 @@
     }
     renderAttachments();
     input.focus();
-    if (skipped.length) toast(`Couldn't add ${skipped.join(", ")}. Only text files up to 200 KB can be added here; for anything else, tell ${BRAND.name} where the file is.`, 6000);
+    if (skipped.length) toast(`Couldn't add ${skipped.join(", ")}. You can add text files up to 200 KB and pictures (PNG, JPEG, GIF, WebP) up to 5 MB, 8 at a time. For anything else, tell ${BRAND.name} where the file is.`, 6000);
   }
   $("attachments").addEventListener("click", (e) => {
     const b = e.target.closest("[data-unattach]");
@@ -1128,10 +1341,13 @@
   // =====================================================================
   // Clicks in the conversation
   // =====================================================================
-  thread.addEventListener("toggle", (e) => {
-    const d = e.target;
-    if (d.dataset && d.dataset.key) openState.set(d.dataset.key, d.open);
-  }, true);
+  // Remember cards people open or close themselves (not the ones opened for them).
+  thread.addEventListener("click", (e) => {
+    const sum = e.target.closest("summary");
+    if (!sum || e.defaultPrevented || e.target.closest("button, a, .path-link")) return;
+    const d = sum.parentElement;
+    if (d.dataset && d.dataset.key) openState.set(d.dataset.key, !d.open);
+  });
 
   async function decide(card, decision) {
     if (!card || card.dataset.busy) return;
@@ -1151,12 +1367,18 @@
     if (fact) { if (fact.dataset.fact === "model") openModelMenu(fact); else setApprovals(S.config.approvals === "auto" ? "ask" : "auto"); return; }
     const op = t.closest("[data-open]");
     if (op) { openSession(op.dataset.open); return; }
+    const un = t.closest("[data-undo]");
+    if (un) { e.preventDefault(); undoChange(un.dataset.undo); return; }
+    const pl = t.closest(".path-link");
+    if (pl) { e.preventDefault(); pathMenu(pl, pl.dataset.path); return; }
+    const pic = t.closest("[data-pic]");
+    if (pic) { openModal({ title: pic.alt || "Picture", cls: "pic-view", body: `<div class="modal-body"><img src="${esc(pic.src)}" alt=""></div>` }); return; }
     const dec = t.closest("[data-decision]");
     if (dec) { decide(dec.closest("[data-approval]"), dec.dataset.decision); return; }
     if (t.closest("[data-wrap-code]")) {
       const on = !thread.classList.contains("wrap-code");
       thread.classList.toggle("wrap-code", on);
-      store.set("aqua-wrap", on);
+      store.set("skein-wrap", on);
       return;
     }
     const cc = t.closest("[data-copy-code]");
@@ -1196,6 +1418,64 @@
     $("jump").classList.toggle("gone", nearBottom() || !!thread.querySelector(".welcome"));
   }, { passive: true });
   $("jump").addEventListener("click", () => toBottom(true, true));
+
+  // ---- undo a file change ----
+  async function undoChange(id, force = false) {
+    try {
+      const r = await api("/api/revert", { id, force });
+      for (const it of S.items) if (it.kind === "tool" && it.id === id) it.undo = "reverted";
+      renderThread();
+      toast(`${r.display} is back the way it was. ${BRAND.name} will be told with your next message.`, 5000);
+    } catch (e) {
+      if (e.data && e.data.changed && !force) {
+        if (await confirmModal("Undo anyway?", e.message, "Undo anyway", true)) undoChange(id, true);
+      } else toast(e.message);
+    }
+  }
+
+  // ---- files mentioned in the chat: preview, open, show in folder ----
+  const OPENABLE = /\.(html?|pdf|txt|md|csv|json|png|jpe?g|gif|webp|svg|docx|xlsx|pptx|odt|ods|mp3|mp4|wav|log)$/i;
+  function pathMenu(anchor, path) {
+    const items = `<div class="menu-label" style="font-family:var(--font-mono);max-width:320px;overflow:hidden;text-overflow:ellipsis">${esc(path)}</div>
+      <button class="menu-item" type="button" data-a="preview">${icon("eye")}<span class="mi-main">Preview</span></button>
+      <button class="menu-item" type="button" data-a="reveal">${icon("folder")}<span class="mi-main">Show in folder</span></button>
+      ${OPENABLE.test(path) ? `<button class="menu-item" type="button" data-a="open">${icon("external")}<span class="mi-main">Open</span></button>` : ""}
+      <button class="menu-item" type="button" data-a="copy">${icon("copy")}<span class="mi-main">Copy path</span></button>`;
+    openMenu(anchor, items, (b) => {
+      const a = b.dataset.a;
+      if (a === "preview") previewFile(path);
+      else if (a === "copy") copyText(path);
+      else openPath(path, a);
+    });
+  }
+  async function openPath(path, action) {
+    try {
+      await api("/api/file/open", { path, action });
+      toast(action === "open" ? "Opened it on your computer." : "Opened its folder.");
+    } catch (e) { toast(e.message); }
+  }
+  async function previewFile(path) {
+    let f;
+    try { f = await api(`/api/file?path=${encodeURIComponent(path)}`); } catch (e) { toast(e.message); return; }
+    const size = f.size != null ? `<span>${f.size < 1024 ? `${f.size} bytes` : f.size < 1e6 ? `${Math.round(f.size / 1024)} KB` : `${(f.size / 1e6).toFixed(1)} MB`}</span>` : "";
+    let body;
+    if (f.kind === "image") body = `<img src="${esc(f.data)}" alt="">`;
+    else if (f.kind === "folder") body = `<ul>${f.entries.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>${f.more ? `<p class="fine">and ${f.more} more</p>` : ""}`;
+    else if (f.kind === "binary") body = `<p class="empty">This file isn't text, so it can't be shown here. Open it instead.</p>`;
+    else if (/\.(md|markdown)$/i.test(f.name)) body = `<div class="md">${MD.render(f.text)}</div>`;
+    else body = `<pre>${esc(f.text)}</pre>`;
+    const el = openModal({
+      title: f.name,
+      cls: "file-preview",
+      body: `<div class="modal-body"><p class="file-meta"><code>${esc(f.display)}</code>${size}${f.truncated ? "<span>Showing the beginning</span>" : ""}</p>${body}</div>`,
+      foot: `<button class="btn ghost" type="button" data-fa="reveal">${icon("folder")}Show in folder</button>${OPENABLE.test(f.name) ? `<button class="btn" type="button" data-fa="open">${icon("external")}Open</button>` : ""}<button class="btn primary" type="button" data-close-preview>Close</button>`,
+    });
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-fa]");
+      if (b) openPath(f.path, b.dataset.fa);
+      if (e.target.closest("[data-close-preview]")) closeModal();
+    });
+  }
 
   // =====================================================================
   // Menus, modals
@@ -1250,7 +1530,15 @@
   document.addEventListener("mousedown", (e) => {
     if (menu && !menu.el.contains(e.target) && !menu.anchor?.contains(e.target)) closeMenu();
   });
-  window.addEventListener("resize", () => { closeMenu(); closeSuggest(); });
+  window.addEventListener("resize", () => {
+    closeMenu(); closeSuggest();
+    // From phone width back to a wide window: the drawer and its dimmer must not stay over the app.
+    if (!narrow()) {
+      app.classList.remove("side-open");
+      if (!modal) $("scrim").hidden = true;
+    } else if (!$("panel").hidden && !modal) $("scrim").hidden = false;
+    if (typeof markRail === "function") markRail();
+  });
 
   let modal = null;
   function openModal({ title, body, foot, cls = "", onClose }) {
@@ -1306,6 +1594,7 @@
   async function openSession(id) {
     if (panel) closePanel();
     if (id === S.session.id) { closeSide(); return; }
+    if (S.running) { toast(`${BRAND.name} is still working in this chat. Let it finish, or press Esc to stop it, then switch.`, 5000); return; }
     try { await api("/api/resume", { id }); lastError = null; closeSide(); await refresh(true); }
     catch (err) { toast(err.message); }
   }
@@ -1323,6 +1612,10 @@
     if (!(await confirmModal("Delete this chat?", `“${s ? s.title : "This chat"}” will be deleted from this computer. This can't be undone.`, "Delete", true))) return;
     try {
       const r = await api("/api/session/delete", { id });
+      pins = pins.filter((x) => x !== id);
+      tabs = tabs.filter((x) => x !== id);
+      delete drafts[id];
+      try { localStorage.setItem("skein-pins", JSON.stringify(pins)); localStorage.setItem("skein-tabs", JSON.stringify(tabs)); localStorage.setItem("skein-drafts", JSON.stringify(drafts)); } catch { /* blocked */ }
       toast(r.was_active ? "Chat deleted. Started a new one." : "Chat deleted.");
       await refresh();
     } catch (e) { toast(e.message); }
@@ -1436,7 +1729,7 @@
     w = Math.round(Math.max(SIDE_MIN, Math.min(SIDE_MAX, w)));
     document.documentElement.style.setProperty("--side-w", `${w}px`);
     resizer.setAttribute("aria-valuenow", String(w));
-    if (keep) store.set("aqua-side-w", w);
+    if (keep) store.set("skein-side-w", w);
   }
   resizer.setAttribute("aria-valuemin", String(SIDE_MIN));
   resizer.setAttribute("aria-valuemax", String(SIDE_MAX));
@@ -1469,7 +1762,7 @@
   });
   function resetSideW() {
     document.documentElement.style.removeProperty("--side-w");
-    try { localStorage.removeItem("aqua-side-w"); } catch { /* storage blocked */ }
+    try { localStorage.removeItem("skein-side-w"); } catch { /* storage blocked */ }
   }
 
   // =====================================================================
@@ -1491,7 +1784,7 @@
     const collapsed = document.documentElement.dataset.side === "collapsed";
     if (collapsed) delete document.documentElement.dataset.side;
     else document.documentElement.dataset.side = "collapsed";
-    store.set("aqua-side", collapsed ? "open" : "collapsed");
+    store.set("skein-side", collapsed ? "open" : "collapsed");
     markRail();
   }
   $("menuBtn").addEventListener("click", toggleSidebar);
@@ -1512,9 +1805,22 @@
   function setTheme(t) {
     if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
     else { t = "system"; delete document.documentElement.dataset.theme; }
-    store.set("aqua-theme", t);
+    store.set("skein-theme", t);
+    showTheme();
     if (panel === "settings") renderPanel();
   }
+  // The rail button shows the current theme; the browser's bar takes the frame's colour.
+  function showTheme() {
+    const t = getTheme();
+    const name = { light: "light", dark: "dark", system: "same as your computer" }[t];
+    const b = $("themeBtn");
+    b.innerHTML = icon({ light: "sun", dark: "moon", system: "monitor" }[t]);
+    b.title = `Theme: ${name}`;
+    b.setAttribute("aria-label", `Theme: ${name}. Click to switch`);
+    const deep = getComputedStyle(document.documentElement).getPropertyValue("--deep").trim();
+    if (deep) $("themeColor").setAttribute("content", deep);
+  }
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", showTheme);
   function cycleTheme() {
     const next = { system: "light", light: "dark", dark: "system" }[getTheme()];
     setTheme(next);
@@ -1528,15 +1834,27 @@
   }
   $("safetyPill").addEventListener("click", () => setApprovals(S.config.approvals === "auto" ? "ask" : "auto"));
 
-  // ---- usage ----
+  // ---- context and cost ----
+  // price: dollars per million tokens [input, output, cache read, cache write]
+  function costOf(u) {
+    const p = S && S.price;
+    if (!p || !u) return null;
+    return ((u.input || 0) * p[0] + (u.output || 0) * p[1] + (u.cache_read || 0) * p[2] + (u.cache_write || 0) * p[3]) / 1e6;
+  }
+  const fmtCost = (d) => (d < 0.01 ? "<$0.01" : `$${d < 10 ? d.toFixed(2) : d.toFixed(0)}`);
   $("usagePill").addEventListener("click", (e) => {
     const u = S.usage || {};
-    const total = (u.input || 0) + (u.output || 0) + (u.cache_read || 0) + (u.cache_write || 0);
+    const ctx = S.context || {};
+    const pct = ctx.limit ? Math.round((ctx.tokens / ctx.limit) * 100) : 0;
+    const cost = costOf(u);
     const row = (k, v) => `<span>${k}</span><span>${(v || 0).toLocaleString()}</span>`;
-    openMenu(e.currentTarget, `<div class="menu-label">Tokens this chat</div><div class="usage-grid">
-      ${row("Input", u.input)}${row("Output", u.output)}${row("Cache read", u.cache_read)}${row("Cache write", u.cache_write)}
-      <span><strong>Total</strong></span><span><strong>${total.toLocaleString()}</strong></span></div>
-      <p class="fine" style="padding:0 12px 8px">${S.config.provider === "ollama" ? "Runs on this computer, so it's free." : "Counted since this chat was opened."}</p>`, () => {}, { alignRight: true });
+    openMenu(e.currentTarget, `<div class="menu-label">This chat</div><div class="usage-grid">
+      <span>Context used</span><span>${pct}%</span>
+      ${row("Last request", ctx.tokens)}${row("Context size", ctx.limit)}
+      <span class="total">Tokens sent</span><span class="total">${(u.input || 0).toLocaleString()}</span>
+      ${row("Tokens written", u.output)}${row("Read from cache", u.cache_read)}${row("Written to cache", u.cache_write)}
+      ${cost != null ? `<span class="total"><strong>Estimated cost</strong></span><span class="total"><strong>${fmtCost(cost)}</strong></span>` : ""}</div>
+      <p class="fine" style="padding:0 12px 8px;max-width:300px">${S.config.provider === "ollama" ? "Runs on this computer, so it's free. When the context is nearly full, start a new chat or raise the context size in Settings." : "Counted since this chat was opened, at list prices. Your bill is the final word."}</p>`, () => {}, { alignRight: true });
   });
 
   // =====================================================================
@@ -1570,7 +1888,7 @@
       const on = cur("anthropic", x.name);
       return `<button class="menu-item${on ? " current" : ""}" type="button" data-provider="anthropic" data-model="${esc(x.name)}">${icon("cube")}<span class="mi-main"><span>${esc(x.label)}</span><small>${esc(x.note)}</small></span><span class="mi-side">${on ? icon("check") : ""}</span></button>`;
     }).join("");
-    html += `<hr><button class="menu-item" type="button" data-more-settings>${icon("sidebar")}<span class="mi-main">More settings…</span></button>`;
+    html += `<hr><button class="menu-item" type="button" data-more-settings>${icon("sliders")}<span class="mi-main">More settings…</span></button>`;
     const anchorEl = anchor;
     openMenu(anchorEl, html, async (b) => {
       if (b.hasAttribute("data-more-settings")) { openPanel("settings"); return; }
@@ -1590,10 +1908,10 @@
   // =====================================================================
   // Folder picker
   // =====================================================================
-  const recentFolders = () => store.get("aqua-recent-folders", []);
+  const recentFolders = () => store.get("skein-recent-folders", []);
   function rememberFolder(p) {
     const list = [p, ...recentFolders().filter((x) => x !== p)].slice(0, 6);
-    store.set("aqua-recent-folders", list);
+    store.set("skein-recent-folders", list);
   }
   function crumbs(path) {
     const sep = path.includes("\\") ? "\\" : "/";
@@ -1621,11 +1939,13 @@
         <button class="btn ghost" type="button" data-close-fs>Cancel</button><button class="btn primary" type="button" id="fsUse">Use this folder</button>`,
       cls: "folder-modal",
     });
-    let current = null;
+    let current = null, asked = 0;
     async function go(path) {
+      const mine = ++asked;  // only the latest request may fill the list
       $("fsList").innerHTML = `<p class="empty">Opening…</p>`;
       try {
         const r = await api(`/api/fs/list?path=${encodeURIComponent(path || "")}${hidden ? "&hidden=1" : ""}`);
+        if (mine !== asked || !modal) return;
         current = r;
         $("fsPath").value = r.path;
         $("fsCrumbs").innerHTML = (r.roots.length > 1 ? r.roots.map((d) => `<button type="button" data-go="${esc(d)}">${esc(d)}</button>`).join("") + "<span>·</span>" : "")
@@ -1639,7 +1959,7 @@
           + (r.truncated ? `<p class="fine" style="padding:8px 10px">Showing the first 500. Type a path above to go further.</p>` : "");
         el.querySelector(".modal-foot .fine:not(.switch)").textContent = r.path === S.cwd ? "You're working here now." : "";
       } catch (e) {
-        $("fsList").innerHTML = `<p class="empty" style="padding:8px 10px">${esc(e.message)}</p>`;
+        if (mine === asked && modal) $("fsList").innerHTML = `<p class="empty" style="padding:8px 10px">${esc(e.message)}</p>`;
       }
     }
     el.addEventListener("click", async (e) => {
@@ -1680,7 +2000,7 @@
       { label: "Memory", icon: "bulb", run: () => openPanel("memory") },
       { label: "Skills", icon: "book", run: () => openPanel("skills") },
       { label: "New skill", icon: "plus", run: () => { openPanel("skills"); skillView = { mode: "edit", name: null }; renderPanel(); } },
-      { label: "Settings", icon: "sidebar", run: () => openPanel("settings") },
+      { label: "Settings", icon: "sliders", run: () => openPanel("settings") },
       { label: "Theme: Light", icon: "sun", side: t === "light" ? "on" : "", run: () => setTheme("light") },
       { label: "Theme: Dark", icon: "moon", side: t === "dark" ? "on" : "", run: () => setTheme("dark") },
       { label: "Theme: Same as computer", icon: "monitor", side: t === "system" ? "on" : "", run: () => setTheme("system") },
@@ -1695,9 +2015,9 @@
       { label: "Expand all steps", icon: "unfold", run: () => foldSteps(true) },
       { label: "Collapse all steps", icon: "fold", run: () => foldSteps(false) });
     list.push(
-      { label: "Wrap long lines in code", icon: "wrap", side: thread.classList.contains("wrap-code") ? "on" : "", run: () => { const on = !thread.classList.contains("wrap-code"); thread.classList.toggle("wrap-code", on); store.set("aqua-wrap", on); } },
+      { label: "Wrap long lines in code", icon: "wrap", side: thread.classList.contains("wrap-code") ? "on" : "", run: () => { const on = !thread.classList.contains("wrap-code"); thread.classList.toggle("wrap-code", on); store.set("skein-wrap", on); } },
       { label: "Reset chat list width", icon: "sidebar", run: resetSideW });
-    if (tabs.filter((id) => id !== S.session.id).length) list.push({ label: "Close other chat tabs", icon: "x", run: () => { tabs = tabs.filter((id) => id === S.session.id); store.set("aqua-tabs", tabs); renderTabs(); } });
+    if (tabs.filter((id) => id !== S.session.id).length) list.push({ label: "Close other chat tabs", icon: "x", run: () => { tabs = tabs.filter((id) => id === S.session.id); store.set("skein-tabs", tabs); renderTabs(); } });
     if (saved()) {
       list.splice(4, 0, { label: "Rename chat", icon: "edit", run: () => $("chatTitle").click() });
       list.splice(5, 0, { label: isPinned(S.session.id) ? "Unpin this chat" : "Pin this chat", icon: "pin", run: () => togglePin(S.session.id) });
@@ -1721,7 +2041,17 @@
     function draw() {
       const q = $("palQ").value.trim().toLowerCase();
       const cmds = commands().filter((c) => !q || c.label.toLowerCase().includes(q));
-      const chats = (S.sessions || []).filter((s) => !q || s.title.toLowerCase().includes(q) || (s.snippet || "").toLowerCase().includes(q)).slice(0, q ? 12 : 6);
+      let chats = (S.sessions || []).filter((s) => !q || s.title.toLowerCase().includes(q) || (s.snippet || "").toLowerCase().includes(q)).slice(0, q ? 12 : 6);
+      if (q.length >= 2) {
+        if (found.q === q) {
+          const have = new Set(chats.map((c) => c.id));
+          chats = chats.concat(found.results.filter((r) => !have.has(r.id)).slice(0, 8).map((r) => ({ id: r.id, title: r.title, snippet: r.match, updated: r.updated })));
+        } else {
+          searchChats(q);
+          clearTimeout(draw.wait);
+          draw.wait = setTimeout(() => { if (modal && $("palQ") && $("palQ").value.trim().toLowerCase() === q) draw(); }, 600);
+        }
+      }
       entries = [...cmds.map((c) => ({ type: "cmd", c })), ...chats.map((s) => ({ type: "chat", s }))];
       active = Math.min(active, Math.max(0, entries.length - 1));
       let html = "", i = 0;
@@ -1940,14 +2270,24 @@
           <label class="lbl">Name<input class="field" name="name" value="${esc(s.name)}" placeholder="e.g. tidy-downloads" spellcheck="false" autocomplete="off" required>
             <span class="fine">Lowercase letters, numbers and dashes.</span></label>
           <label class="lbl">When to use it<input class="field" name="description" value="${esc(s.description)}" placeholder="One line: what it does and when ${esc(BRAND.name)} should use it"></label>
-          <label class="lbl">Steps<textarea class="field mono" name="body" placeholder="# How to…&#10;&#10;1. First…">${esc(s.body)}</textarea></label>
-          <div class="setting"><span class="lbl">Preview</span><div class="preview md" id="skillPreview"></div></div>
+          <div class="setting skill-editor"><div class="write-tabs"><span class="lbl">Steps</span>
+            <div class="tabs" role="tablist" aria-label="Steps"><button type="button" role="tab" aria-selected="true" data-skill-tab="write">Write</button><button type="button" role="tab" aria-selected="false" data-skill-tab="preview">Preview</button></div></div>
+            <textarea class="field mono" name="body" aria-label="Steps" placeholder="# How to…&#10;&#10;1. First…">${esc(s.body)}</textarea>
+            <div class="preview md" id="skillPreview" hidden></div></div>
           <p class="fine test-result bad" id="skillError"></p>
           <div class="actions"><button class="btn primary" type="submit">${isNew ? "Create skill" : "Save"}</button><button class="btn ghost" type="button" data-skill-back>Cancel</button></div>
         </form>`;
       const form = $("skillForm");
       const preview = () => { $("skillPreview").innerHTML = form.elements.body.value.trim() ? MD.render(form.elements.body.value) : '<p class="empty">The steps will show here.</p>'; };
-      form.elements.body.addEventListener("input", preview);
+      form.addEventListener("click", (e) => {
+        const tab = e.target.closest("[data-skill-tab]");
+        if (!tab) return;
+        const write = tab.dataset.skillTab === "write";
+        form.querySelectorAll("[data-skill-tab]").forEach((b) => b.setAttribute("aria-selected", String(b === tab)));
+        form.elements.body.hidden = !write;
+        $("skillPreview").hidden = write;
+        if (write) form.elements.body.focus(); else preview();
+      });
       form.elements.name.addEventListener("input", (e) => {
         const v = e.target.value;
         $("skillError").textContent = v && !SKILL_NAME.test(v) ? "Use lowercase letters, numbers and dashes, starting with a letter or number." : "";
@@ -1976,41 +2316,54 @@
   }
 
   // -- settings --
+  // Settings apply the moment they change, like the switches in the status bar. Nothing
+  // waits on a Save button, so closing the panel never leaves a half-made change behind.
   function settingsBody() {
     const c = S.config;
     const isOllama = c.provider === "ollama";
     const theme = getTheme();
-    const notifyOn = store.get("aqua-notify", false) && "Notification" in window && Notification.permission === "granted";
+    const notifyOn = store.get("skein-notify", false) && "Notification" in window && Notification.permission === "granted";
     const models = modelsCache ? (isOllama ? modelsCache.ollama.models.map((m) => m.name) : modelsCache.claude.map((m) => m.name)) : (isOllama ? ["qwen3:8b", "qwen3:4b", "qwen3:14b"] : ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
     const seg = (name, value, opts) => opts.map(([v, title, sub, ic]) => `<button type="button" data-${name}="${v}" aria-pressed="${value === v}"><strong>${ic ? icon(ic) : ""}${esc(title)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</button>`).join("");
-    const sw = (id, on, label, sub) => `<div class="row-switch"><span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ""}</span><label class="switch"><input type="checkbox" id="${id}" ${on ? "checked" : ""}><span class="track"></span><span class="sr">${esc(label)}</span></label></div>`;
+    const sw = (id, on, label, sub, disabled) => `<div class="row-switch${disabled ? " off" : ""}"><span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ""}</span><label class="switch"><input type="checkbox" id="${id}" ${on ? "checked" : ""}${disabled ? " disabled" : ""}><span class="track"></span><span class="sr">${esc(label)}</span></label></div>`;
     return `<section class="setting"><span class="lbl">Appearance</span>
         <div class="seg compact" style="--n:3" role="group" aria-label="Theme">${seg("theme", theme, [["light", "Light", "", "sun"], ["dark", "Dark", "", "moon"], ["system", "System", "", "monitor"]])}</div></section>
       <section class="setting"><span class="lbl">Brain</span>
         <div class="seg" role="group" aria-label="Model source">${seg("provider", c.provider, [["ollama", "On this PC", "Free, private, via Ollama"], ["anthropic", "Claude", "Smartest, needs an API key"]])}</div></section>
       <section class="setting"><label class="lbl" for="modelField">Model</label>
-        <div class="fs-row" style="margin:0"><input class="field" id="modelField" value="${esc(isOllama ? c.ollama_model : c.claude_model)}" list="modelList" spellcheck="false"><button class="btn" type="button" data-browse-models>Browse</button></div>
+        <div class="fs-row" style="margin:0"><input class="field" id="modelField" value="${esc(isOllama ? c.ollama_model : c.claude_model)}" list="modelList" spellcheck="false" data-setting="model"><button class="btn" type="button" data-browse-models>Browse</button></div>
         <datalist id="modelList">${models.map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
-        <p class="fine">${isOllama ? "Download other models with <code>ollama pull name</code> first." : "Sonnet and Haiku cost less than Opus."}</p></section>
+        <p class="fine">${isOllama ? "Download other models with <code>ollama pull name</code> first." : "Sonnet and Haiku cost less than Opus."} Press Enter to switch.</p></section>
       ${isOllama ? "" : `<section class="setting"><span class="lbl">Effort</span>
         <div class="seg compact" style="--n:5" role="group" aria-label="Effort">${seg("effort", c.effort, [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Higher"], ["max", "Max"]])}</div>
         <p class="fine">Higher effort thinks longer and costs more.</p></section>`}
       <section class="setting">
         ${sw("setAsk", c.approvals !== "auto", "Ask before running commands or changing files")}
-        ${sw("setThink", c.show_thinking, "Show reasoning summaries", "Claude only")}
-        ${sw("setWeb", c.web_tools, "Search and read the web", "Claude only")}
+        ${sw("setThink", c.show_thinking, "Show its reasoning", isOllama ? "For models that think, such as Qwen 3. Kept above each reply." : "A summary of Claude's thinking, kept above each reply.")}
+        ${sw("setWeb", c.web_tools && !isOllama, "Search and read the web", isOllama ? "Needs Claude. Local models can't search the web here." : "", isOllama)}
         ${sw("setNotify", notifyOn, "Notify me when a long reply finishes", "While this window is in the background")}
       </section>
       <section class="setting"><span class="lbl">Working folder</span>
-        <div class="fs-row" style="margin:0"><code class="field" style="font-family:var(--font-mono);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(S.cwd_display)}</code><button class="btn" type="button" data-change-folder>Change…</button></div></section>
+        <div class="fs-row" style="margin:0"><code class="field" style="font-family:var(--font-mono);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(S.cwd_display)}</code><button class="btn" type="button" data-change-folder>Change…</button></div>
+        <p class="fine">Each chat keeps its own folder. A new chat starts in the last one you picked.</p></section>
       <details class="adv"${isOllama ? " open" : ""}><summary>${icon("chev").replace("<svg", '<svg class="chev"')}Local model (Ollama)</summary>
         <div class="two">
-          <label class="setting"><span class="lbl">Ollama address</span><input class="field" id="setHost" value="${esc(c.ollama_host)}" spellcheck="false"></label>
-          <label class="setting"><span class="lbl">Context size</span><input class="field" id="setCtx" type="number" min="2048" max="262144" step="1024" value="${esc(c.ollama_num_ctx)}"></label>
+          <label class="setting"><span class="lbl">Ollama address</span><input class="field" id="setHost" value="${esc(c.ollama_host)}" spellcheck="false" data-setting="ollama_host"></label>
+          <label class="setting"><span class="lbl">Context size</span><input class="field" id="setCtx" type="number" min="2048" max="262144" step="1024" value="${esc(c.ollama_num_ctx)}" data-setting="ollama_num_ctx"></label>
         </div>
         <p class="fine" style="margin-top:8px">A bigger context lets it read more at once but needs more memory.</p></details>
-      <div class="actions"><button class="btn primary" type="button" id="saveSettings">Save</button></div>
-      <p class="fine">Changing the brain or model starts a new chat. Version ${esc(S.version)}.</p>`;
+      <p class="fine">Changes apply right away. Switching the brain or model starts a new chat. Version ${esc(S.version)}.</p>`;
+  }
+  async function applySetting(body, done) {
+    const switching = "provider" in body || "model" in body;
+    if (switching && S.running) { toast(`${BRAND.name} is busy. Stop it first.`); renderPanel(); return; }
+    const hadChat = (S.items || []).length > 0;
+    try {
+      await api("/api/settings", body);
+      await refresh();
+      if (panel === "settings") renderPanel();
+      toast(done || (switching ? `Now using ${S.config.model}.${hadChat ? " Started a new chat." : ""}` : "Saved."));
+    } catch (err) { toast(err.message); if (panel === "settings") renderPanel(); }
   }
 
   async function renderPanel() {
@@ -2029,6 +2382,7 @@
       let t;
       try { t = await api("/api/team"); } catch (e) { body.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
       if (panel !== "team") return;
+      teamStatus = Object.fromEntries(t.helpers.map((h) => [h.key, h.installed]));
       const ready = t.helpers.filter((h) => h.installed).length;
       body.innerHTML = `<p class="sub">${esc(BRAND.name)} plans the work and these AI agents do it. Ask for something big, like <em>"have Claude build it and ChatGPT review it"</em>, and ${esc(BRAND.name)} splits up the work, hands it out and checks the results. Each one runs on this computer with your own account at that company.</p>`
         + t.helpers.map((h) => helperCard(h, t.can_open_windows)).join("")
@@ -2037,16 +2391,40 @@
     } else if (panel === "settings") {
       $("panelTitle").textContent = "Settings";
       body.innerHTML = settingsBody();
-      if (!modelsCache) loadModels().then(() => { if (panel === "settings" && !settingsDirty) renderPanel(); }).catch(() => {});
+      if (!modelsCache) loadModels().then(() => { if (panel === "settings" && !body.contains(document.activeElement)) renderPanel(); }).catch(() => {});
     }
   }
-  let settingsDirty = false;
 
   $("panelBody").addEventListener("input", (e) => {
     if (e.target.id === "memSearch") {
       memQuery = e.target.value;
       $("memSections").innerHTML = memoryBody();
-    } else if (panel === "settings") settingsDirty = true;
+    }
+  });
+  // Text settings apply when you leave the field or press Enter; switches at once.
+  $("panelBody").addEventListener("change", async (e) => {
+    const t = e.target;
+    if (panel !== "settings") return;
+    if (t.dataset.setting) {
+      const key = t.dataset.setting;
+      const value = key === "ollama_num_ctx" ? parseInt(t.value, 10) : t.value.trim();
+      if (value === "" || (key === "ollama_num_ctx" && isNaN(value))) { renderPanel(); return; }
+      const current = { model: S.config.provider === "ollama" ? S.config.ollama_model : S.config.claude_model, ollama_host: S.config.ollama_host, ollama_num_ctx: S.config.ollama_num_ctx }[key];
+      if (value !== current) applySetting({ [key]: value });
+      return;
+    }
+    if (t.id === "setAsk") applySetting({ approvals: t.checked ? "ask" : "auto" }, t.checked ? `${BRAND.name} will ask before acting.` : `${BRAND.name} will act without asking. You can switch back any time.`);
+    else if (t.id === "setThink") applySetting({ show_thinking: t.checked }, t.checked ? "Its reasoning will show above each reply." : "Reasoning hidden.");
+    else if (t.id === "setWeb") applySetting({ web_tools: t.checked }, t.checked ? "Web search on. It applies from your next new chat." : "Web search off. It applies from your next new chat.");
+    else if (t.id === "setNotify") {
+      let on = t.checked;
+      if (on && "Notification" in window && Notification.permission !== "granted") {
+        const perm = await Notification.requestPermission().catch(() => "denied");
+        if (perm !== "granted") { on = false; t.checked = false; toast("Your browser blocked notifications for this page."); }
+      }
+      store.set("skein-notify", on);
+      if (on) toast("You'll get a notification when a long reply finishes.");
+    }
   });
   $("panelBody").addEventListener("keydown", (e) => {
     if (e.target.id === "memEditBox") {
@@ -2129,48 +2507,16 @@
     if (th) { setTheme(th.dataset.theme); return; }
     const prov = t.closest("[data-provider]");
     if (prov) {
-      if (prov.dataset.provider === S.config.provider) return;
-      S.config.provider = prov.dataset.provider;
-      S.config.model = prov.dataset.provider === "ollama" ? S.config.ollama_model : S.config.claude_model;
-      settingsDirty = true;
-      renderPanel();
+      if (prov.dataset.provider !== S.config.provider) applySetting({ provider: prov.dataset.provider });
       return;
     }
     const eff = t.closest("[data-effort]");
     if (eff) {
-      S.config.effort = eff.dataset.effort;
-      settingsDirty = true;
-      $("panelBody").querySelectorAll("[data-effort]").forEach((b) => b.setAttribute("aria-pressed", b === eff));
+      if (eff.dataset.effort !== S.config.effort) applySetting({ effort: eff.dataset.effort }, `Effort: ${eff.textContent.trim()}.`);
       return;
     }
     if (t.closest("[data-browse-models]")) { openModelMenu(t.closest("[data-browse-models]")); return; }
     if (t.closest("[data-change-folder]")) { openFolderPicker(); return; }
-    if (t.closest("#saveSettings")) {
-      const notify = $("setNotify").checked;
-      if (notify && "Notification" in window && Notification.permission !== "granted") {
-        const p = await Notification.requestPermission().catch(() => "denied");
-        if (p !== "granted") toast("Your browser blocked notifications for this page.");
-        store.set("aqua-notify", p === "granted");
-      } else store.set("aqua-notify", notify);
-      const ctx = parseInt($("setCtx").value, 10);
-      const body = {
-        provider: S.config.provider,
-        model: $("modelField").value,
-        approvals: $("setAsk").checked ? "ask" : "auto",
-        show_thinking: $("setThink").checked,
-        web_tools: $("setWeb").checked,
-        effort: S.config.effort,
-        ollama_host: $("setHost").value.trim(),
-      };
-      if (!isNaN(ctx)) body.ollama_num_ctx = ctx;
-      try {
-        await api("/api/settings", body);
-        settingsDirty = false;
-        toast("Settings saved.");
-        await refresh();
-        renderPanel();
-      } catch (err) { toast(err.message); }
-    }
   });
   $("panelBody").addEventListener("submit", async (e) => {
     const form = e.target.closest("[data-remember]");
@@ -2186,12 +2532,13 @@
   // Start
   // =====================================================================
   $("paletteKbd").textContent = `${MOD} K`;
-  thread.classList.toggle("wrap-code", store.get("aqua-wrap", false));
+  showTheme();
+  thread.classList.toggle("wrap-code", store.get("skein-wrap", false));
   $("newChatKbd").textContent = IS_MAC ? "⌥ N" : "Alt N";
   input.placeholder = BRAND.placeholder || `Message ${BRAND.name}`;
   document.title = BRAND.name;
   if (!TOKEN) {
-    thread.innerHTML = `<div class="error-card"><div><strong>Open ${esc(BRAND.name)} from its shortcut.</strong> This page needs the link that <code>aqua ui</code> opens.</div></div>`;
+    thread.innerHTML = `<div class="error-card"><div><strong>Open ${esc(BRAND.name)} from its shortcut.</strong> This page needs the link that <code>skein ui</code> opens.</div></div>`;
     return;
   }
   refresh(true).then(() => { if (S) connect(); });

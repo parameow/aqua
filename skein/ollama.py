@@ -1,7 +1,7 @@
-"""Run aqua on a local model through Ollama (https://ollama.com): free, private,
+"""Run Skein on a local model through Ollama (https://ollama.com): free, private,
 no API key. Uses Ollama's native /api/chat endpoint with tool calling.
 
-aqua keeps every conversation in Claude's message format. This module
+Skein keeps every conversation in Claude's message format. This module
 translates that history to Ollama's format for each request, and turns
 Ollama's reply back into the same kind of blocks the agent loop expects.
 """
@@ -49,6 +49,7 @@ class Response:
     usage: Any
     container: Any = None
     stop_details: Any = None
+    thinking: str = ""  # the model's reasoning, when it was shown
 
 
 def normalize_host(host: str) -> str:
@@ -76,7 +77,7 @@ def visible_text(raw: str) -> str:
 
 
 def tool_definitions(anthropic_tools: list[dict]) -> list[dict]:
-    """Convert aqua's tool definitions to Ollama's function-tool format."""
+    """Convert Skein's tool definitions to Ollama's function-tool format."""
     out = []
     for t in anthropic_tools:
         if "input_schema" not in t:  # server tools (web search) only exist on Claude
@@ -105,7 +106,7 @@ def _text_of(content: Any) -> str:
 
 
 def to_ollama_messages(system: str, messages: list[dict]) -> list[dict]:
-    """Translate aqua's (Claude-format) history into Ollama chat messages."""
+    """Translate Skein's (Claude-format) history into Ollama chat messages."""
     out: list[dict] = [{"role": "system", "content": system}]
     tool_names: dict[str, str] = {}
     for m in messages:
@@ -126,8 +127,10 @@ def to_ollama_messages(system: str, messages: list[dict]) -> list[dict]:
             if isinstance(content, str):
                 out.append({"role": "user", "content": content})
                 continue
-            texts = []
+            texts, images = [], []
             for b in content or []:
+                if b.get("type") == "image" and (b.get("source") or {}).get("type") == "base64":
+                    images.append(b["source"]["data"])
                 if b.get("type") == "tool_result":
                     out.append(
                         {
@@ -138,9 +141,12 @@ def to_ollama_messages(system: str, messages: list[dict]) -> list[dict]:
                     )
                 elif b.get("type") == "text":
                     texts.append(b.get("text", ""))
-            if texts:
-                out.append({"role": "user", "content": "\n".join(texts)})
-        # Other roles (mid-conversation system messages) aren't used by aqua.
+            if texts or images:
+                msg = {"role": "user", "content": "\n".join(texts)}
+                if images:  # vision models read these; others ignore them
+                    msg["images"] = images
+                out.append(msg)
+        # Other roles (mid-conversation system messages) aren't used by Skein.
     return out
 
 
@@ -186,8 +192,8 @@ class OllamaBackend:
             )
         if "does not support tools" in low:
             return (
-                f"The model '{self.model}' can't use tools, which aqua needs. Pick one that can, "
-                "for example `aqua -m qwen3:8b` (download it first with `ollama pull qwen3:8b`)."
+                f"The model '{self.model}' can't use tools, which Skein needs. Pick one that can, "
+                "for example `skein -m qwen3:8b` (download it first with `ollama pull qwen3:8b`)."
             )
         return f"Ollama returned an error ({status}): {detail or 'no details'}"
 
@@ -202,6 +208,7 @@ class OllamaBackend:
         raw = ""
         printed = 0
         thinking_open = False
+        thought = ""
         calls: list[dict] = []
         done_reason = "stop"
         usage = SimpleNamespace(input_tokens=0, output_tokens=0)
@@ -220,6 +227,7 @@ class OllamaBackend:
                 msg = chunk.get("message") or {}
                 if msg.get("thinking") and show_thinking:
                     ui.thinking(msg["thinking"])
+                    thought += msg["thinking"]
                     thinking_open = True
                 if msg.get("content"):
                     if thinking_open:
@@ -237,6 +245,8 @@ class OllamaBackend:
                     usage.input_tokens = chunk.get("prompt_eval_count", 0) or 0
                     usage.output_tokens = chunk.get("eval_count", 0) or 0
 
+        if show_thinking and not thought:  # some models write their reasoning inline
+            thought = "\n".join(m.strip() for m in re.findall(r"<think>(.*?)</think>", raw, re.DOTALL))
         text = _THINK_BLOCK.sub("", raw).strip()
         if printed:
             ui.block_end()
@@ -265,7 +275,7 @@ class OllamaBackend:
             stop = "max_tokens"
         else:
             stop = "end_turn"
-        return Response(content=content, stop_reason=stop, usage=usage)
+        return Response(content=content, stop_reason=stop, usage=usage, thinking=thought.strip())
 
 
 def list_models(host: str, timeout: float = 2.0) -> list[dict]:

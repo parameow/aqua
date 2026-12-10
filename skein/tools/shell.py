@@ -5,8 +5,11 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
+import threading
+import time
 
 from .base import Tool, ToolContext, ToolError
 
@@ -57,6 +60,33 @@ def _approval(args: dict, ctx: ToolContext) -> str | None:
     return f"Run shell command in {where}:\n  {cmd}"
 
 
+def _kill(proc: subprocess.Popen) -> None:
+    """Stop a command and anything it started."""
+    if proc.poll() is not None:
+        return
+    try:
+        if IS_WINDOWS:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+        proc.wait(5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _pump(stream, sink: list[str], progress, lock: threading.Lock, mark: str = "") -> None:
+    """Read a command's output line by line, keeping it and passing it on as it comes."""
+    for line in iter(stream.readline, ""):
+        with lock:
+            sink.append(line)
+        progress(mark + line)
+    stream.close()
+
+
 def _run(args: dict, ctx: ToolContext) -> str:
     timeout = int(args.get("timeout") or ctx.config.shell_timeout)
     workdir = os.path.expanduser(args.get("workdir") or str(ctx.cwd))
@@ -65,28 +95,62 @@ def _run(args: dict, ctx: ToolContext) -> str:
     if IS_WINDOWS:
         command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", args["command"]]
         shell = False
+        extra: dict = {"creationflags": 0x08000000}  # no console window
     else:
         command, shell = args["command"], True
+        extra = {"start_new_session": True}  # so a stop ends its children too
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             command,
             shell=shell,
             cwd=workdir,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             stdin=subprocess.DEVNULL,
+            text=True,
             encoding="utf-8",
             errors="replace",
+            bufsize=1,
+            env=dict(os.environ, PYTHONUNBUFFERED="1"),
+            **extra,
         )
-    except subprocess.TimeoutExpired as e:
-        partial = (e.stdout or "") if isinstance(e.stdout, str) else ""
-        raise ToolError(f"Command timed out after {timeout}s.\n{partial}") from e
+    except OSError as e:
+        raise ToolError(f"Couldn't start the command: {e}") from e
+    out: list[str] = []
+    err: list[str] = []
+    lock = threading.Lock()
+    readers = [
+        threading.Thread(target=_pump, args=(proc.stdout, out, ctx.progress, lock), daemon=True),
+        threading.Thread(target=_pump, args=(proc.stderr, err, ctx.progress, lock), daemon=True),
+    ]
+    for r in readers:
+        r.start()
+    started = time.monotonic()
+    try:
+        while proc.poll() is None:
+            if ctx.cancelled():
+                _kill(proc)
+                raise KeyboardInterrupt
+            if time.monotonic() - started > timeout:
+                _kill(proc)
+                for r in readers:
+                    r.join(2)
+                with lock:
+                    partial = "".join(out)
+                raise ToolError(f"Command timed out after {timeout}s.\n{partial}")
+            time.sleep(0.05)
+    except KeyboardInterrupt:
+        _kill(proc)
+        raise
+    for r in readers:
+        r.join(5)
+    with lock:
+        stdout, stderr = "".join(out), "".join(err)
     parts = []
-    if proc.stdout:
-        parts.append(proc.stdout.rstrip())
-    if proc.stderr:
-        parts.append("[stderr]\n" + proc.stderr.rstrip())
+    if stdout:
+        parts.append(stdout.rstrip())
+    if stderr:
+        parts.append("[stderr]\n" + stderr.rstrip())
     parts.append(f"[exit code {proc.returncode}]")
     return "\n".join(parts)
 
@@ -105,7 +169,7 @@ shell_tool = Tool(
             "command": {"type": "string", "description": f"The {SHELL_NAME} command line to run."},
             "workdir": {
                 "type": "string",
-                "description": "Directory to run in. Defaults to the directory aqua was started in.",
+                "description": "Directory to run in. Defaults to the directory Skein was started in.",
             },
             "timeout": {"type": "integer", "description": "Seconds before the command is killed."},
         },
