@@ -251,12 +251,25 @@ def test_readiness_flags_what_would_stop_training(config, monkeypatch):
     assert [c.name for c in own_model.readiness(config) if c.status in ("fail", "warn")] == ["Ollama"]
 
 
-def test_space_needed_counts_every_copy(config):
+def test_space_needed_counts_every_copy(config, monkeypatch, tmp_path):
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hf"))
     # Download, merged copy and two 8-bit files, plus the training tools the first time.
     assert own_model.space_needed(config, "Qwen/Qwen3-8B") == round(own_model.ENV_GB + 16.5 * 3.2, 1)
     own_model.env_dir(config).mkdir(parents=True)
     (own_model.env_dir(config) / ".ready").write_text("x")
     assert own_model.space_needed(config, "Qwen/Qwen3-8B") == round(16.5 * 3.2, 1)
+    # Already downloaded by an earlier run: that copy is on disk already.
+    monkeypatch.setattr(own_model, "downloaded_gb", lambda base: 15.3)
+    assert own_model.space_needed(config, "Qwen/Qwen3-8B") == round(16.5 * 2.2, 1)
+
+
+def test_downloaded_weights_are_found_in_the_cache(monkeypatch, tmp_path):
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
+    assert own_model.downloaded_gb("Qwen/Qwen3-8B") == 0
+    snap = tmp_path / "models--Qwen--Qwen3-8B" / "snapshots" / "abc"
+    snap.mkdir(parents=True)
+    (snap / "model-00001.safetensors").write_bytes(b"x" * 2048)
+    assert own_model.downloaded_gb("Qwen/Qwen3-8B") == 2048 / 2**30
 
 
 def test_training_stops_before_downloading_when_something_is_in_the_way(config, monkeypatch):

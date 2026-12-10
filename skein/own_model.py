@@ -154,11 +154,37 @@ def _ram_gb() -> float:
         return 0
 
 
+def _hf_cache() -> Path:
+    if os.environ.get("HF_HUB_CACHE"):
+        return Path(os.environ["HF_HUB_CACHE"])
+    return Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface") / "hub"
+
+
+def downloaded_gb(base: str) -> float:
+    """GB of the model's weights already in the Hugging Face cache (from an earlier run)."""
+    folder = _hf_cache() / ("models--" + base.replace("/", "--"))
+    # Where links work, snapshots point into blobs; on Windows without them the files sit in snapshots.
+    for part in ("blobs", "snapshots"):
+        total = 0
+        for f in (folder / part).rglob("*") if (folder / part).is_dir() else ():
+            try:
+                st = f.lstat()
+            except OSError:
+                continue
+            if f.is_file() and not f.is_symlink():
+                total += st.st_size
+        if total:
+            return total / 2**30
+    return 0.0
+
+
 def space_needed(config: Config, base: str) -> float:
     """GB of free disk a training run needs on this computer."""
     gb = MODEL_GB.get(base, 16.5)
     env = 0 if (env_dir(config) / ".ready").exists() else ENV_GB
-    return round(env + gb * 3.2, 1)  # download + merged copy + two 8-bit files
+    # The download (unless an earlier run already made it), a merged copy and two 8-bit files.
+    copies = 2.2 if downloaded_gb(base) >= gb * 0.85 else 3.2
+    return round(env + gb * copies, 1)
 
 
 def readiness(config: Config, base: str = "", network: bool = False) -> list:
@@ -549,6 +575,15 @@ def main(argv: list[str]) -> int:
     t.add_argument("--force", action="store_true", help="Train even with very few examples.")
     t.add_argument("--test", action="store_true",
                    help="A quick run on the smallest model, to check every step works here. Installs nothing.")
+    k = sub.add_parser("teach", help="Let a bigger local model answer questions; its best answers become lessons.")
+    k.add_argument("--teacher", default="", help="Ollama model that answers (default: your biggest one).")
+    k.add_argument("--judge", default="", help="Ollama model that scores the answers (default: the teacher).")
+    k.add_argument("--count", type=int, default=200, help="Stop after this many new lessons (default 200).")
+    k.add_argument("--min-score", type=int, default=8, help="Lowest score out of 10 that's kept (default 8).")
+    k.add_argument("--from", dest="sources", choices=["all", "chats", "open"], default="all",
+                   help="Questions from your chats, from OpenAssistant, or both (default).")
+    k.add_argument("--skip-chat", action="append", default=[], metavar="CHAT_ID",
+                   help="Leave out a chat's question (for chats you didn't type yourself).")
     c = sub.add_parser("check", help="Check this computer is ready to train, before anything is downloaded.")
     c.add_argument("--base", default="", choices=["", *BASES], help="Qwen model you plan to train.")
     u = sub.add_parser("use", help="Make Skein use a model from Ollama.")
@@ -568,6 +603,18 @@ def main(argv: list[str]) -> int:
                                               max_len=args.max_len, force=args.force, test=args.test))
             if name:
                 print(f"Run `skein model use {name}` to switch to it.")
+        elif args.cmd == "teach":
+            from .ollama import OllamaError
+            from .teach import TeachError, teach
+
+            try:
+                r = teach(config, args.teacher, args.judge, args.count, args.min_score, args.sources,
+                          tuple(args.skip_chat), exclude=(MODEL_NAME, *OLD_NAMES), say=lambda s: print(s, flush=True))
+            except (TeachError, OllamaError) as e:
+                print(str(e), file=sys.stderr)
+                return 1
+            print(f"\n{r.kept} new lessons from {r.tried} questions. {r.total} lessons from a teacher in all; "
+                  f"{r.left} questions not tried yet. Train with `skein model train`.")
         elif args.cmd == "check":
             from .doctor import MARK
 
@@ -584,6 +631,8 @@ def main(argv: list[str]) -> int:
             s = status(config)
             e = s["examples"]
             print(f"Good examples saved: {e['examples']} (training needs {MIN_EXAMPLES}, a few hundred is better)")
+            if e.get("taught"):
+                print(f"  {e['examples'] - e['taught']} from your 👍, {e['taught']} from a teacher (skein model teach)")
             if e["from_claude"]:
                 print(f"  {e['from_claude']} liked replies came from Claude: Anthropic's terms don't allow using them for training.")
             print(f"This computer: {s['hardware']}. Suggested model to train: {s['suggested_base']}")
@@ -591,6 +640,7 @@ def main(argv: list[str]) -> int:
                 print(f"Trained {r['name']} from {r['base']} on {r['examples']} examples ({r['finished']})")
             print("\nskein model check    check this computer is ready to train\n"
                   f"skein model make     make '{MODEL_NAME}' from Qwen with Skein's settings\n"
+                  "skein model teach    let a bigger local model make lessons for it\n"
                   "skein model train    train it on the replies you liked\n"
                   "skein model use      switch Skein to it")
     except ModelError as e:

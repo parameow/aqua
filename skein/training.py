@@ -10,6 +10,8 @@ terms don't allow using Claude's answers to train other AI models.
 
 The examples are written in the same form Skein sends to Ollama, so the model learns exactly
 what it will see later.
+
+Lessons a bigger local model made with `skein model teach` (see teach.py) are added to these.
 """
 
 from __future__ import annotations
@@ -37,10 +39,11 @@ class Collected:
     from_claude: int = 0    # liked, but written by Claude (can't be used)
     disliked: int = 0
     chats: int = 0          # chats with at least one usable example
+    taught: int = 0         # lessons a bigger local model made (see teach.py), included in examples
 
     def summary(self) -> dict:
         return {"examples": len(self.examples), "liked": self.liked, "from_claude": self.from_claude,
-                "disliked": self.disliked, "chats": self.chats}
+                "disliked": self.disliked, "chats": self.chats, "taught": self.taught}
 
 
 def _turn_start(messages: list[dict], end: int) -> int:
@@ -121,7 +124,17 @@ def collect(config: Config) -> Collected:
         got.from_claude += claude
         got.disliked += disliked
         got.chats += bool(ex)
+    from .teach import load_lessons
+
+    taught = load_lessons(config)
+    got.taught = len(taught)
+    got.examples += taught
     return got
+
+
+# With a teacher's many lessons in the mix, each of yours counts this many times, so what you
+# liked still shapes the model.
+LIKED_WEIGHT = 3
 
 
 def export(config: Config, path: Path | None = None) -> tuple[Path, Collected]:
@@ -130,9 +143,11 @@ def export(config: Config, path: Path | None = None) -> tuple[Path, Collected]:
     path = path or training_dir(config) / "examples.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
+    weight = LIKED_WEIGHT if got.taught else 1
     with tmp.open("w", encoding="utf-8") as f:
         for ex in got.examples:
-            f.write(json.dumps(ex, ensure_ascii=False) + "\n")
+            line = json.dumps(ex, ensure_ascii=False) + "\n"
+            f.write(line * (1 if str(ex.get("id", "")).startswith("teach:") else weight))
     tmp.replace(path)
     return path, got
 
