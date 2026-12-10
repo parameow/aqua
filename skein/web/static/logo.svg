@@ -1,14 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Skein">
-  <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2f6b5b"/>
-      <stop offset="1" stop-color="#173029"/>
-    </linearGradient>
-  </defs>
-  <!-- Skein: a few silk threads twisted into an S, on a deep green tile, in the app's jade and bone. -->
-  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#tile)"/>
-  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" fill="none" stroke="#9fc7b8" stroke-opacity=".25" stroke-width="1.5"/>
-  <g fill="none" stroke-width="3" stroke-linecap="round">
-    <path d="M50.2 13C22.2 6 19.2 25 37.2 28C55.2 31 52.2 50 24.2 43" stroke="#7fae9e" stroke-opacity="0.55"/><path d="M47.6 15C19.6 8 16.6 27 34.6 30C52.6 33 49.6 52 21.6 45" stroke="#9fc7b8" stroke-opacity="0.8"/><path d="M45 17C17 10 14 29 32 32C50 35 47 54 19 47" stroke="#eceae3" stroke-opacity="1"/><path d="M42.4 19C14.4 12 11.4 31 29.4 34C47.4 37 44.4 56 16.4 49" stroke="#9fc7b8" stroke-opacity="0.8"/><path d="M39.8 21C11.8 14 8.8 33 26.8 36C44.8 39 41.8 58 13.8 51" stroke="#7fae9e" stroke-opacity="0.55"/>
+  <!-- Skein: five silk threads twisted into an S, in jade tones that read on light and dark. -->
+  <g fill="none" stroke-width="3.4" stroke-linecap="round">
+    <path d="M54.2 9.1C21.1 0.8 17.6 23.3 38.8 26.8C60.1 30.3 56.5 52.8 23.5 44.5" stroke="#9fc7b8"/><path d="M50.8 11.7C17.7 3.4 14.2 25.9 35.4 29.4C56.7 32.9 53.1 55.4 20.1 47.1" stroke="#6fa592"/><path d="M47.3 14.3C14.3 6 10.8 28.5 32 32C53.2 35.5 49.7 58 16.7 49.7" stroke="#4b8a76"/><path d="M43.9 16.9C10.9 8.6 7.3 31.1 28.6 34.6C49.8 38.1 46.3 60.6 13.2 52.3" stroke="#3a7766"/><path d="M40.5 19.5C7.5 11.2 3.9 33.7 25.2 37.2C46.4 40.7 42.9 63.2 9.8 54.9" stroke="#2f6b5b"/>
   </g>
 </svg>
