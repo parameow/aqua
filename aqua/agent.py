@@ -3,6 +3,7 @@ for, send back the results, and repeat until it answers."""
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -234,7 +235,9 @@ class Agent:
                 else:
                     args = block.input if isinstance(block.input, dict) else {}
                     self.ui.tool_call(block.name, args)
+                    started = time.monotonic()
                     out, err = self.registry.run(block.name, block.input, self.ctx)
+                    self.session.tool_times[block.id] = round(time.monotonic() - started, 1)
                     self.ui.tool_result(block.name, out, err)
                 results.append(
                     {"type": "tool_result", "tool_use_id": block.id, "content": out, "is_error": err}

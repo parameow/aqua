@@ -1,63 +1,80 @@
-/* aqua brand. Change these to rebrand the app window, or put your own
-   brand.css (plus brand.js and logo.svg) in ~/.aqua/brand/ to override it
-   without touching the code. */
+/* aqua brand: the colours and fonts of the app window.
+
+   To rebrand without touching the code, put your own brand.css in
+   ~/.aqua/brand/ (next to brand.js, logo.svg and favicon.png). You only need
+   the variables you want to change, for example:
+
+     :root { --brand: #e0662f; --brand-ink: #ffffff; }
+
+   Anything you leave out keeps aqua's default. Tints, shadows and hover states
+   are mixed from these colours, so they follow your brand automatically.
+   Primary buttons use --action (the ink by default); set
+   --action: var(--brand); --action-ink: var(--brand-ink); for brand-coloured buttons. */
 :root {
-  --font-display: "Sora", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --font-text: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Onest", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-text: "Onest", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
 
-  /* Lagoon: the brand colour. Buttons, highlights, your messages. */
-  --brand: #12b3c4;
-  --brand-ink: #04262e;          /* text on the brand colour */
-  /* Deep sea: the sidebar. */
-  --deep: #05303b;
-  --deep-2: #0a4250;
-  --deep-ink: #e3f6f8;
-  --deep-muted: #8fc2ca;
-  /* Coral: anything that needs your attention (approvals, stop, errors). */
-  --accent: #ff6b57;
-  --accent-ink: #3a0c05;
+  /* Pale jade: the one live touch. Working, focus, the progress line. */
+  --brand: #9fc7b8;
+  --brand-ink: #161c1a;          /* text on the brand colour */
+  /* Coral: anything that needs your attention (approvals, errors). */
+  --accent: #e8735c;
+  --accent-ink: #2a0d06;
 
-  --radius: 14px;
+  --radius: 6px;                 /* cards; controls are 4px, floating panels 8px */
 
-  /* Light theme */
-  --bg: #ffffff;
-  --surface: #f1f7f8;
-  --surface-2: #e5f0f2;
-  --line: #d6e5e8;
-  --ink: #0b2129;
-  --muted: #56707a;
-  --brand-text: #0a7d8b;         /* brand-coloured text and icons on --bg */
-  --accent-soft: #fff1ee;
-  --accent-text: #c23a24;
+  /* Light theme: green-black ink on bone. */
+  --bg: #eceae3;                 /* the canvas behind the conversation */
+  --raised: #f5f4ef;             /* cards, the composer, panels */
+  --surface: #e3e2da;            /* subtle fills */
+  --surface-2: #d8d7cf;          /* stronger fills */
+  --line: #cfcdc5;               /* hairlines */
+  --ink: #161c1a;
+  --muted: #555a55;
+  --brand-text: #2e6b59;         /* brand-coloured text and icons on the canvas */
+  --accent-soft: #f7e3dc;
+  --accent-text: #b33f27;
+  /* The frame: rail, chat list, tab bar and status bar. */
+  --deep: #e3e2da;
+  --deep-2: #d3d2cb;
+  --deep-ink: #161c1a;
+  --deep-muted: #555a55;
 }
 
+/* Dark theme (the default): bone on green-black, panels barely lighter than the ground. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #061b22;
-    --surface: #0b2730;
-    --surface-2: #10323c;
-    --line: #183c46;
-    --ink: #e4f3f5;
-    --muted: #8ba9b0;
-    --brand-text: #4fd3e0;
-    --deep: #031419;
-    --deep-2: #0a2a33;
-    --accent-soft: #2b1512;
-    --accent-text: #ff8b7a;
+    --bg: #161c1a;
+    --raised: #1b2220;
+    --surface: #1f2725;
+    --surface-2: #28312e;
+    --line: #2c3431;
+    --ink: #e3e2da;
+    --muted: #8e948d;
+    --brand-text: #9fc7b8;
+    --accent-soft: #2e1d18;
+    --accent-text: #f0937f;
+    --deep: #121715;
+    --deep-2: #1f2725;
+    --deep-ink: #e3e2da;
+    --deep-muted: #8e948d;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #061b22;
-  --surface: #0b2730;
-  --surface-2: #10323c;
-  --line: #183c46;
-  --ink: #e4f3f5;
-  --muted: #8ba9b0;
-  --brand-text: #4fd3e0;
-  --deep: #031419;
-  --deep-2: #0a2a33;
-  --accent-soft: #2b1512;
-  --accent-text: #ff8b7a;
+  --bg: #161c1a;
+  --raised: #1b2220;
+  --surface: #1f2725;
+  --surface-2: #28312e;
+  --line: #2c3431;
+  --ink: #e3e2da;
+  --muted: #8e948d;
+  --brand-text: #9fc7b8;
+  --accent-soft: #2e1d18;
+  --accent-text: #f0937f;
+  --deep: #121715;
+  --deep-2: #1f2725;
+  --deep-ink: #e3e2da;
+  --deep-muted: #8e948d;
 }

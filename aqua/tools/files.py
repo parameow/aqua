@@ -97,11 +97,11 @@ write_file_tool = Tool(
 # --- edit_file -------------------------------------------------------------
 
 def _edit_approval(args: dict, ctx: ToolContext) -> str | None:
+    from ..display import text_diff
+
     path = _resolve(args["path"], ctx)
-    old = args["old_text"].strip().splitlines() or [""]
-    new = args["new_text"].strip().splitlines() or [""]
-    preview = "\n".join(["  - " + l for l in old[:8]] + ["  + " + l for l in new[:8]])
-    return f"Edit file {path}:\n{preview}"
+    lines = text_diff(args["old_text"], args["new_text"], limit=40)
+    return f"Edit file {path}:\n" + "\n".join(lines)
 
 
 def _edit(args: dict, ctx: ToolContext) -> str:

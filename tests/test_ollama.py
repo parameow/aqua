@@ -53,6 +53,7 @@ class FakeOllama:
 
     def close(self):
         self.server.shutdown()
+        self.server.server_close()
 
 
 def chunk(content="", tool_calls=None, done=False, **extra):

@@ -3,6 +3,9 @@ Shared by the terminal and the app window."""
 
 from __future__ import annotations
 
+import datetime
+import difflib
+import re
 from typing import Any
 
 
@@ -39,6 +42,45 @@ def _summary(name: str, args: dict) -> str:
     return ", ".join(f"{k}={v!r}" for k, v in args.items())
 
 
+def text_diff(old: str, new: str, limit: int = 60) -> list[str]:
+    """A unified diff of two snippets as lines starting with '+', '-', ' ' or '@@'."""
+    old_lines, new_lines = old.splitlines(), new.splitlines()
+    lines = [
+        line
+        for line in difflib.unified_diff(old_lines, new_lines, lineterm="", n=2)
+        if not line.startswith(("---", "+++"))
+    ]
+    if not lines and old != new:  # only whitespace at the ends differs
+        lines = [f"-{l}" for l in old_lines] + [f"+{l}" for l in new_lines]
+    if len(lines) > limit:
+        lines = lines[:limit] + [f"@@ ... {len(lines) - limit} more lines"]
+    return lines
+
+
+def tool_meta(name: str, args: dict) -> dict:
+    """Extra details the app window shows on a tool card."""
+    if not isinstance(args, dict):
+        return {}
+    if name == "delegate":
+        from .team import HELPERS
+
+        helper = HELPERS.get(args.get("helper", ""))
+        return {
+            "helper": args.get("helper", ""),
+            "helper_name": helper.name if helper else args.get("helper", ""),
+            "maker": helper.maker if helper else "",
+            "mode": "work" if args.get("mode") == "work" else "look",
+            "folder": args.get("folder") or "",
+            "task": str(args.get("task", "")),
+        }
+    if name == "edit_file" and isinstance(args.get("old_text"), str) and isinstance(args.get("new_text"), str):
+        return {"path": args.get("path", ""), "diff": text_diff(args["old_text"], args["new_text"])}
+    if name == "write_file" and isinstance(args.get("content"), str):
+        return {"path": args.get("path", ""), "chars": len(args["content"]),
+                "lines": args["content"].count("\n") + 1}
+    return {}
+
+
 def _result_text(content: Any) -> str:
     if isinstance(content, str):
         return content
@@ -49,7 +91,7 @@ def _result_text(content: Any) -> str:
     return "\n".join(parts)
 
 
-def display_items(messages: list[dict]) -> list[dict]:
+def display_items(messages: list[dict], times: dict | None = None) -> list[dict]:
     """Convert a saved conversation into a flat list of items to show.
 
     kinds: user, assistant (markdown text), tool (a call with its result), web (a
@@ -89,6 +131,8 @@ def display_items(messages: list[dict]) -> list[dict]:
                         "output": "",
                         "is_error": False,
                         "status": "pending",
+                        "meta": tool_meta(b.get("name", ""), b.get("input") or {}),
+                        "elapsed": (times or {}).get(b.get("id", "")),
                     }
                     tools[item["id"]] = item
                     items.append(item)
@@ -101,3 +145,47 @@ def display_items(messages: list[dict]) -> list[dict]:
                         }
                     )
     return items
+
+
+_TOOL_VERBS = {
+    "run_shell": "Ran", "read_file": "Read", "write_file": "Wrote", "edit_file": "Edited",
+    "list_files": "Listed", "search_files": "Searched for", "memory": "Memory",
+    "skill_view": "Opened skill", "skill_manage": "Skill", "delegate": "Asked",
+    "web_search": "Searched the web for", "web_fetch": "Read",
+}
+
+
+def export_filename(title: str) -> str:
+    slug = re.sub(r"[^\w\s-]", "", title or "", flags=re.UNICODE).strip()
+    slug = re.sub(r"[\s_]+", "-", slug)[:60].strip("-")
+    return (slug or "chat") + ".md"
+
+
+def export_markdown(title: str, messages: list[dict], assistant: str = "aqua", model: str = "") -> str:
+    """The conversation as a Markdown document, with one line per tool call."""
+    today = datetime.date.today().isoformat()
+    lines = [f"# {title or 'Chat'}", "", f"_Exported from {assistant} on {today}" + (f" · {model}_" if model else "_"), ""]
+    speaker, in_tools = None, False
+    for item in display_items(messages):
+        kind = item["kind"]
+        if in_tools and kind in ("user", "assistant"):
+            lines.append("")
+            in_tools = False
+        if kind == "user":
+            lines += ["## You", "", item["text"].strip(), ""]
+            speaker = "user"
+            continue
+        if speaker != "assistant":
+            lines += [f"## {assistant}", ""]
+            speaker = "assistant"
+        if kind == "assistant":
+            lines += [item["text"].strip(), ""]
+            continue
+        verb = _TOOL_VERBS.get(item["name"], item["name"])
+        state = ""
+        if kind == "tool":
+            state = " (failed)" if item["is_error"] else "" if item["status"] == "done" else " (no result)"
+        summary = item["summary"].replace("`", "'")
+        lines.append(f"- *{verb}* `{summary}`{state}")
+        in_tools = True
+    return "\n".join(lines).rstrip() + "\n"

@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
+import re
 import secrets
 from pathlib import Path
 from typing import Any
 
 from .config import Config
+
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$")
 
 
 def dump_block(block: Any) -> dict:
@@ -37,6 +41,8 @@ class Session:
         # The system prompt is frozen for the life of a session (including
         # resumes): changing it would invalidate the cache and the history.
         self.system: str = ""
+        # Seconds each tool call took, by tool_use id (shown in the app window).
+        self.tool_times: dict[str, float] = {}
 
     @property
     def path(self) -> Path:
@@ -51,6 +57,7 @@ class Session:
             "container_id": self.container_id,
             "system": self.system,
             "messages": self.messages,
+            "tool_times": self.tool_times,
         }
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -65,7 +72,38 @@ class Session:
         s.container_id = data.get("container_id")
         s.title = data.get("title", "")
         s.system = data.get("system", "")
+        s.tool_times = data.get("tool_times") or {}
         return s
+
+    @staticmethod
+    def file_for(config: Config, session_id: str) -> Path:
+        """The saved file of an existing session. Raises ValueError if there is none."""
+        if not isinstance(session_id, str) or not SESSION_ID_RE.match(session_id):
+            raise ValueError("no such session")
+        path = config.sessions_dir / f"{session_id}.json"
+        if not path.is_file():
+            raise ValueError("no such session")
+        return path
+
+    @classmethod
+    def rename(cls, config: Config, session_id: str, title: str) -> str:
+        """Give a saved session a new title. Keeps its place in the recent list."""
+        title = " ".join(str(title).split())[:120]
+        if not title:
+            raise ValueError("The title is empty")
+        path = cls.file_for(config, session_id)
+        stat = path.stat()
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["title"] = title
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+        os.utime(path, (stat.st_atime, stat.st_mtime))
+        return title
+
+    @classmethod
+    def delete(cls, config: Config, session_id: str) -> None:
+        cls.file_for(config, session_id).unlink()
 
     @staticmethod
     def list_ids(config: Config) -> list[str]:

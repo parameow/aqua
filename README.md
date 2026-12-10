@@ -47,13 +47,61 @@ Double-click the **aqua** shortcut, or run `aqua ui`. The app opens in your web 
 entirely on your computer (at `http://127.0.0.1:8642`; nothing is put on the internet). A small
 minimized window keeps it running: close that window to quit.
 
-- Chat, with each command and file change shown as a card you can open.
-- When aqua wants to run a command or change a file, it asks first: **Allow**, **Allow everything
-  this session**, or **Don't allow**. The **Ask before acting** switch at the top turns this off.
-- **Memory** shows what aqua remembers about you and your computer; add or remove entries there.
-- **Skills** lists the routines aqua has written for itself. **Settings** switches between Ollama and
-  Claude and picks the model.
-- Light and dark themes follow your system, and it works on narrow windows and phones.
+It's laid out like a code editor: an icon rail on the left (chats, team, memory, skills, theme,
+settings), your chats beside it, tabs across the top (Settings, Memory and the rest open as tabs
+next to the chat), and a status bar along the bottom that shows the model, the working folder and
+whether aqua asks first. While aqua works, a thin line runs under the tabs and the status bar shows
+a running clock; it turns coral when aqua needs your OK. The look is bone-white type on a deep
+green-black (dark, the default) or the same colours flipped (light); switch with the moon button.
+
+- **Chat** with replies in full Markdown: tables, checklists, quotes and code with syntax colours
+  and a Copy button. Hover a message to copy it; **Retry** or **Edit** your latest message to run it again.
+- **See the work.** Each command and file change is a card with its status and how long it took. File
+  edits show exactly what changed (green lines added, red lines removed). Three or more finished
+  steps fold into one line, like *5 steps · Read 2 files, Searched, Edited a file*.
+- **Team cards** show which helper is working, whether it may change files, which folder it's in, a
+  live timer, and its answer.
+- **Approvals.** Before aqua runs a command or changes a file it asks: **Allow** (`Y`), **Always
+  allow** (`A`) or **Don't allow** (`N`). The shield in the status bar shows whether it asks
+  first; click it to switch.
+- **In the status bar:** click the **model** to switch (your Ollama models are listed with their
+  size), the **folder** to change where aqua works, and the token count for a breakdown. Attach
+  text files with the clip in the message box, or drag them in.
+- **Start page:** the working folder, model and safety setting at a glance (click any to change it),
+  four suggestions to try, quick set-up links and your recent chats.
+- **Chats** are grouped by day and searchable. Pin, rename, export to Markdown or delete them from
+  the `⋯` menu, or click the title at the top to rename. Pinned chats stay at the top.
+- **Chat tabs.** Chats you open stay as tabs across the top, like files in an editor. Click to
+  switch; `×` or a middle click closes one.
+- **Keep typing while it works.** Send a message while aqua is busy and it waits in line above the
+  box, then goes out when the reply finishes (click it to edit it, `×` to drop it). `Esc` or Stop
+  ends the reply; anything still waiting comes back to the box.
+- **Drafts are kept** per chat, even after you close the window.
+- **Long pastes** (a log, a big file) become an attachment instead of filling the box.
+- **Code blocks** have a Wrap button for long lines (it applies to every block and is remembered).
+- **Drag the edge of the chat list** to make it wider or narrower; double-click the edge to reset.
+- **Memory** is searchable and every entry can be edited. **Skills** can be written and edited by
+  hand, with a live preview. **Team** shows who's ready and how to set up the rest.
+- **Settings:** light, dark or system theme, Ollama or Claude, effort, web tools, the Ollama address
+  and context size, and an optional notification when a long reply finishes in the background.
+- Works on narrow windows and phones (the rail and chats slide in from the left), hides the chat list
+  with `Ctrl+B`, and reconnects by itself if aqua restarts.
+
+**Keyboard shortcuts**
+
+| Keys | Does |
+|---|---|
+| `Ctrl+K` (`⌘K` on a Mac) | Commands and chat search |
+| `Alt+N` or `Ctrl+Shift+O` | New chat |
+| `Ctrl+B` | Show or hide the chat list |
+| `Alt+↑` / `Alt+↓` | Previous or next chat |
+| `Enter` while aqua works | Queue the message for when it finishes |
+| `Esc` | Close a menu or panel; otherwise stop the reply |
+| `↑` / `↓` in an empty message box | Messages you sent before |
+| `/` | Quick actions: `/new`, `/team`, `/memory`, `/skills`, `/export`, `/folder`, `/model`… |
+| `@` | Hand part of the job to a helper: `@claude`, `@chatgpt`, `@antigravity`, `@gemini` |
+| `Y` / `A` / `N` | Answer a request to run a command or change a file |
+| `?` | All shortcuts |
 
 ### Make it your own
 
@@ -62,7 +110,7 @@ these files in `~/.aqua/brand/` (on Windows, `%USERPROFILE%\.aqua\brand\`) and r
 
 | File | What it changes |
 |---|---|
-| `brand.css` | Colours and fonts. Override the variables in [`aqua/web/static/brand.css`](aqua/web/static/brand.css), e.g. `:root { --brand: #7c5cff; --brand-ink: #fff; }` |
+| `brand.css` | Colours and fonts. Set only the variables you want from [`aqua/web/static/brand.css`](aqua/web/static/brand.css), e.g. `:root { --brand: #e0662f; --brand-ink: #fff; }`. Tints, shadows and hover colours are mixed from them, and anything you leave out keeps aqua's default in both light and dark. Primary buttons use `--action` (the text colour by default); add `--action: var(--brand); --action-ink: var(--brand-ink);` for buttons in your brand colour |
 | `brand.js` | Name, tagline, input placeholder and the four starter suggestions (`window.BRAND = {...}`) |
 | `logo.svg` | The logo in the sidebar and next to replies |
 | `favicon.png` | The browser tab icon |
