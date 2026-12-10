@@ -14,9 +14,15 @@ Open PowerShell (press the Windows key, type `powershell`, press Enter), paste t
 irm https://raw.githubusercontent.com/parameow/aqua/claude/aqua-agent-v1/install.ps1 | iex
 ```
 
-It installs Python if you don't have it, sets up aqua in `%USERPROFILE%\aqua`, asks for your
-Anthropic API key, and adds the `aqua` command. Then type `aqua` to start. Run the same line again
-to update.
+It installs Python if you don't have it, sets up aqua in `%USERPROFILE%\aqua` and adds the `aqua`
+command. Then it asks how aqua should run:
+
+1. **Free, on your PC, with Ollama** (the default): installs [Ollama](https://ollama.com), downloads
+   a model that fits your PC's memory (`qwen3:8b`, or `qwen3:4b` under 12 GB of RAM), and sets aqua
+   to use it. No account or API key.
+2. **Claude**: asks for your Anthropic API key (pay-as-you-go, from platform.claude.com).
+
+Then type `aqua` to start. Run the same line again to update aqua or switch.
 
 ### macOS and Linux
 
@@ -28,7 +34,9 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
 ```
 
-Sign in to the Anthropic API with `ant auth login`, or set `ANTHROPIC_API_KEY`.
+To use Claude, sign in to the Anthropic API with `ant auth login`, or set `ANTHROPIC_API_KEY`.
+To run free on your own machine instead, install [Ollama](https://ollama.com), run
+`ollama pull qwen3:8b`, and start aqua with `aqua --ollama`.
 
 ## Use
 
@@ -37,6 +45,8 @@ aqua                      # interactive chat
 aqua "tidy up ~/Downloads by file type"   # one request, then exit
 aqua -c                   # continue your latest session
 aqua --yolo               # don't ask before running commands or writing files
+aqua --ollama             # use a free local model through Ollama
+aqua --ollama -m qwen3:14b   # ...a different local model (download it with `ollama pull` first)
 ```
 
 In the chat, `/help` lists the commands: `/new`, `/sessions`, `/resume <id>`, `/memory`, `/skills`,
@@ -82,13 +92,29 @@ description: Build and deploy the Hugo blog to the VPS
 
 **Sessions.** Every conversation is saved to `~/.aqua/sessions/` and can be resumed.
 
+## Claude or a local model
+
+aqua runs on Claude by default, or on a free local model through Ollama. Set `"provider": "ollama"`
+in `~/.aqua/config.json` to make Ollama the default (the Windows installer does this for you).
+
+With Ollama, everything stays on your computer and costs nothing, but:
+
+- local models are much weaker than Claude at multi-step tasks, and they make more mistakes;
+- web search and web fetch aren't available (they're run by Anthropic's servers);
+- speed depends on your hardware. A graphics card with 8 GB or more of memory helps a lot.
+
+The model needs tool-calling support. `qwen3` models work well; `ollama_num_ctx` (default 16384)
+sets how much of the conversation the model can see at once.
+
 ## Configuration
 
 Optional settings go in `~/.aqua/config.json` (move the whole folder with `AQUA_HOME`):
 
 ```json
 {
+  "provider": "anthropic",
   "model": "claude-opus-5-5",
+  "ollama_model": "qwen3:8b",
   "effort": "high",
   "approvals": "ask",
   "show_thinking": false,
@@ -97,7 +123,8 @@ Optional settings go in `~/.aqua/config.json` (move the whole folder with `AQUA_
 }
 ```
 
-`AQUA_MODEL` overrides the model. Other fields are in `aqua/config.py`.
+`AQUA_PROVIDER` and `AQUA_MODEL` override the provider and model; `OLLAMA_HOST` points aqua at an
+Ollama server on another address. Other fields are in `aqua/config.py`.
 
 ## How it works
 
@@ -126,4 +153,3 @@ The tests use a scripted fake client, so they need no API key.
 - Scheduled tasks: jobs aqua runs on its own (daily summaries, checks)
 - Search across past sessions
 - Subagents for parallel work
-- More model providers

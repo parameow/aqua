@@ -3,8 +3,9 @@
 # Run in PowerShell:
 #   irm https://raw.githubusercontent.com/parameow/aqua/claude/aqua-agent-v1/install.ps1 | iex
 #
-# It installs Python if needed, downloads aqua to %USERPROFILE%\aqua, sets it up,
-# asks for your Anthropic API key, and adds the `aqua` command to your PATH.
+# It installs Python if needed, downloads aqua to %USERPROFILE%\aqua, sets it up and
+# adds the `aqua` command to your PATH. Then it sets up the model: by default a free
+# local one through Ollama (installed and downloaded for you), or Claude with an API key.
 # Run it again any time to update aqua.
 
 function Install-Aqua {
@@ -44,6 +45,115 @@ function Install-Aqua {
             if (Test-Path $p) { return $p }
         }
         return $null
+    }
+
+    # Writes provider (and optionally ollama_model) into %USERPROFILE%\.aqua\config.json.
+    function Set-AquaProvider($provider, $ollamaModel) {
+        $aquaHome = if ($env:AQUA_HOME) { $env:AQUA_HOME } else { Join-Path $env:USERPROFILE ".aqua" }
+        New-Item -ItemType Directory -Force -Path $aquaHome | Out-Null
+        $cfgPath = Join-Path $aquaHome "config.json"
+        $cfg = [pscustomobject]@{}
+        if (Test-Path $cfgPath) {
+            try { $cfg = Get-Content $cfgPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $cfg = [pscustomobject]@{} }
+            if (-not $cfg) { $cfg = [pscustomobject]@{} }
+        }
+        $cfg | Add-Member -NotePropertyName provider -NotePropertyValue $provider -Force
+        if ($ollamaModel) { $cfg | Add-Member -NotePropertyName ollama_model -NotePropertyValue $ollamaModel -Force }
+        $json = $cfg | ConvertTo-Json
+        [IO.File]::WriteAllText($cfgPath, $json, (New-Object Text.UTF8Encoding $false))
+    }
+
+    function Find-Ollama {
+        $cmd = Get-Command ollama -ErrorAction SilentlyContinue
+        if ($cmd) { return $cmd.Source }
+        $p = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
+        if (Test-Path $p) { return $p }
+        return $null
+    }
+
+    function Test-OllamaUp {
+        try {
+            Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/version" -TimeoutSec 3 -ErrorAction Stop | Out-Null
+            return $true
+        } catch { return $false }
+    }
+
+    # Installs Ollama if needed, starts it, and downloads a model. Returns $true on success.
+    function Setup-Ollama {
+        $ollama = Find-Ollama
+        if (-not $ollama) {
+            Say "Installing Ollama..."
+            if (Get-Command winget -ErrorAction SilentlyContinue) {
+                winget install -e --id Ollama.Ollama --silent --accept-package-agreements --accept-source-agreements | Out-Host
+            } else {
+                $setup = Join-Path $env:TEMP "OllamaSetup.exe"
+                try {
+                    Invoke-WebRequest -UseBasicParsing -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $setup -ErrorAction Stop
+                } catch {
+                    Fail "Couldn't download Ollama: $($_.Exception.Message)"
+                    Write-Host "Install it from https://ollama.com/download, then run this installer again."
+                    return $false
+                }
+                Write-Host "The Ollama setup window will open. Click through it, then come back here."
+                Start-Process -FilePath $setup -Wait
+            }
+            $ollama = Find-Ollama
+            if (-not $ollama) {
+                Fail "Ollama didn't install. Install it from https://ollama.com/download, then run this installer again."
+                return $false
+            }
+        }
+        Say "Using Ollama: $ollama"
+
+        if (-not (Test-OllamaUp)) {
+            Say "Starting Ollama..."
+            Start-Process -FilePath $ollama -ArgumentList "serve" -WindowStyle Hidden
+            for ($i = 0; $i -lt 30 -and -not (Test-OllamaUp); $i++) { Start-Sleep -Seconds 1 }
+            if (-not (Test-OllamaUp)) {
+                Fail "Ollama didn't start. Open the Ollama app from the Start menu, then run this installer again."
+                return $false
+            }
+        }
+
+        # Pick a model that fits this PC's memory.
+        $ramGB = 0
+        try { $ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory / 1GB) } catch {}
+        $model = if ($ramGB -gt 0 -and $ramGB -lt 12) { "qwen3:4b" } else { "qwen3:8b" }
+        if ($ramGB -gt 0) { Say "This PC has about $ramGB GB of memory, so aqua will use $model." }
+        Say "Downloading $model (a few GB; this is the slow part)..."
+        & $ollama pull $model | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            Fail "Downloading the model failed. Check your internet connection and run this installer again."
+            return $false
+        }
+        Set-AquaProvider "ollama" $model
+        Say "aqua is set to use $model through Ollama."
+        return $true
+    }
+
+    function Setup-ApiKey {
+        $existing = $env:ANTHROPIC_API_KEY
+        if (-not $existing) { $existing = [Environment]::GetEnvironmentVariable("ANTHROPIC_API_KEY", "User") }
+        if ($existing) {
+            $env:ANTHROPIC_API_KEY = $existing
+            Say "Found your Anthropic API key."
+            return
+        }
+        Write-Host ""
+        Write-Host "aqua needs an Anthropic API key. Create one at https://platform.claude.com (API keys)."
+        Write-Host "The key is saved to your Windows user account so you only enter it once."
+        $secure = Read-Host "Paste your API key (it starts with sk-ant-) and press Enter" -AsSecureString
+        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+        try { $key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
+        finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+        $key = "$key".Trim()
+        if ($key) {
+            [Environment]::SetEnvironmentVariable("ANTHROPIC_API_KEY", $key, "User")
+            $env:ANTHROPIC_API_KEY = $key
+            Say "API key saved."
+        } else {
+            Write-Host "No key entered. You can run the installer again later to add one." -ForegroundColor Yellow
+        }
     }
 
     Write-Host ""
@@ -104,8 +214,8 @@ function Install-Aqua {
 
     # 4. The `aqua` command
     New-Item -ItemType Directory -Force -Path $Bin | Out-Null
-    $exe = Join-Path $Venv "Scripts\aqua.exe"
-    Set-Content -Path (Join-Path $Bin "aqua.cmd") -Value "@echo off`r`n`"$exe`" %*" -Encoding ASCII
+    # Relative path, so the file stays plain ASCII whatever the user's folder is called.
+    Set-Content -Path (Join-Path $Bin "aqua.cmd") -Value "@echo off`r`n`"%~dp0..\venv\Scripts\aqua.exe`" %*" -Encoding ASCII
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if (-not $userPath) { $userPath = "" }
     if (($userPath -split ";") -notcontains $Bin) {
@@ -114,33 +224,23 @@ function Install-Aqua {
     }
     if (($env:Path -split ";") -notcontains $Bin) { $env:Path = "$env:Path;$Bin" }
 
-    # 5. API key
-    $existing = $env:ANTHROPIC_API_KEY
-    if (-not $existing) { $existing = [Environment]::GetEnvironmentVariable("ANTHROPIC_API_KEY", "User") }
-    if ($existing) {
-        $env:ANTHROPIC_API_KEY = $existing
-        Say "Found your Anthropic API key."
+    # 5. Choose how aqua thinks: a free local model (Ollama) or Claude (paid API)
+    Write-Host ""
+    Write-Host "How should aqua run?"
+    Write-Host "  1) Free, on this PC, with Ollama (no account or API key needed)"
+    Write-Host "  2) Claude, through the Anthropic API (smarter, but pay-as-you-go)"
+    $choice = Read-Host "Type 1 or 2 and press Enter (just Enter = 1)"
+    if ("$choice".Trim() -eq "2") {
+        Set-AquaProvider "anthropic" $null
+        Setup-ApiKey
     } else {
-        Write-Host ""
-        Write-Host "aqua needs an Anthropic API key. Create one at https://platform.claude.com (API keys)."
-        Write-Host "The key is saved to your Windows user account so you only enter it once."
-        $secure = Read-Host "Paste your API key (it starts with sk-ant-) and press Enter" -AsSecureString
-        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-        try { $key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
-        finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
-        $key = "$key".Trim()
-        if ($key) {
-            [Environment]::SetEnvironmentVariable("ANTHROPIC_API_KEY", $key, "User")
-            $env:ANTHROPIC_API_KEY = $key
-            Say "API key saved."
-        } else {
-            Write-Host "No key entered. You can run the installer again later to add one." -ForegroundColor Yellow
-        }
+        if (-not (Setup-Ollama)) { return }
     }
 
     Write-Host ""
     Write-Host "aqua is installed." -ForegroundColor Green
     Write-Host "Type  aqua  and press Enter to start. (In other windows that were already open, restart them first.)"
+    Write-Host "With Ollama, the first reply can take a little while as the model loads."
     Write-Host ""
 }
 

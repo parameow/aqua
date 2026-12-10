@@ -157,11 +157,15 @@ def _run_turn(agent, text: str) -> bool:
     """Run one user message. Returns False if aqua should exit."""
     import anthropic
 
+    from .ollama import OllamaError
+
     try:
         agent.run(text)
         agent.ui.block_end()
     except KeyboardInterrupt:
         agent.ui.notice("\nInterrupted.")
+    except OllamaError as e:
+        agent.ui.notice(str(e))
     except anthropic.AuthenticationError:
         _print_credentials_help()
         return False
@@ -269,7 +273,7 @@ def interactive(agent, config: Config, client, ui) -> None:
             readline.read_history_file(hist)
         except OSError:
             pass
-    print(cyan(f"aqua {__version__}") + dim(f"  ·  {config.model}  ·  {agent.cwd}  ·  /help for commands"))
+    print(cyan(f"aqua {__version__}") + dim(f"  ·  {config.active_model}  ·  {agent.cwd}  ·  /help for commands"))
     try:
         while True:
             try:
@@ -303,15 +307,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("prompt", nargs="*", help="Run this one request and exit.")
     parser.add_argument("-c", "--continue", dest="cont", action="store_true", help="Resume the latest session.")
     parser.add_argument("-r", "--resume", metavar="ID", help="Resume a session by id.")
-    parser.add_argument("-m", "--model", help="Claude model id (default: claude-opus-5-5, or model in ~/.aqua/config.json).")
+    parser.add_argument("--ollama", action="store_true", help="Use a free local model through Ollama.")
+    parser.add_argument("--claude", action="store_true", help="Use Claude through the Anthropic API.")
+    parser.add_argument("-m", "--model", help="Model to use, e.g. claude-opus-5-5, or qwen3:8b with Ollama.")
     parser.add_argument("--yolo", action="store_true", help="Don't ask before commands and file writes.")
     parser.add_argument("--no-web", action="store_true", help="Turn off web search and fetch.")
     parser.add_argument("--version", action="version", version=f"aqua {__version__}")
     args = parser.parse_args(argv)
 
     config = Config.load()
+    if args.ollama:
+        config.provider = "ollama"
+    elif args.claude:
+        config.provider = "anthropic"
     if args.model:
-        config.model = args.model
+        config.set_model(args.model)
     if args.yolo:
         config.approvals = "auto"
     if args.no_web:
@@ -330,12 +340,14 @@ def main(argv: list[str] | None = None) -> int:
             print(red(f"No session {sid}"))
             return 1
 
-    try:
-        client = _make_client()
-    except Exception as e:  # noqa: BLE001 - e.g. missing credentials
-        print(red(f"Couldn't create the Anthropic client: {e}"))
-        _print_credentials_help()
-        return 1
+    client = None
+    if config.provider != "ollama":
+        try:
+            client = _make_client()
+        except Exception as e:  # noqa: BLE001 - e.g. missing credentials
+            print(red(f"Couldn't create the Anthropic client: {e}"))
+            _print_credentials_help()
+            return 1
 
     ui = ConsoleUI()
     agent = _new_agent(config, client, ui, session)

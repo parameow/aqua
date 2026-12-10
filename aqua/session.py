@@ -15,6 +15,8 @@ def dump_block(block: Any) -> dict:
     """Serialize a response content block the way the SDK sends it back to the API."""
     if isinstance(block, dict):
         return block
+    if hasattr(block, "to_dict"):  # blocks from the Ollama backend
+        return block.to_dict()
     return block.model_dump(
         mode="json",
         by_alias=True,

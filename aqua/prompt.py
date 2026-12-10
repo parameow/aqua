@@ -14,7 +14,7 @@ from .skills import SkillStore
 
 IDENTITY = """\
 You are aqua, a personal AI agent running in the user's terminal on their own computer. You can run \
-shell commands, read and edit files, search the web, and you keep a long-term memory and a library \
+shell commands, read and edit files{web}, and you keep a long-term memory and a library \
 of skills that you write yourself. You grow more useful the longer you work with this user.
 
 # How to work
@@ -41,7 +41,7 @@ effort to figure out and is likely to recur, save the working procedure with ski
 skill turns out wrong or outdated while you use it, fix it right away."""
 
 
-def build_system_prompt(memory: MemoryStore, skills: SkillStore, cwd: Path) -> str:
+def build_system_prompt(memory: MemoryStore, skills: SkillStore, cwd: Path, web: bool = True) -> str:
     env = (
         f"# Environment\n"
         f"- Date: {datetime.date.today().isoformat()}\n"
@@ -51,7 +51,7 @@ def build_system_prompt(memory: MemoryStore, skills: SkillStore, cwd: Path) -> s
     )
     return "\n\n".join(
         [
-            IDENTITY,
+            IDENTITY.replace("{web}", ", search the web" if web else ""),
             env,
             "# Your memory\n" + memory.render(),
             "# Your skills\n" + skills.render_index(),

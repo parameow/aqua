@@ -20,6 +20,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_OLLAMA_MODEL = "qwen3:8b"
 
 
 def aqua_home() -> Path:
@@ -28,6 +29,8 @@ def aqua_home() -> Path:
 
 @dataclass
 class Config:
+    # "anthropic" (Claude, needs an API key) or "ollama" (free, runs on your machine)
+    provider: str = "anthropic"
     model: str = DEFAULT_MODEL
     # low | medium | high | xhigh | max. Opus 5.5 defaults to medium on the API;
     # agentic work benefits from more, so aqua sets high explicitly.
@@ -45,6 +48,11 @@ class Config:
     memory_char_limit: int = 2200
     user_char_limit: int = 1375
     max_tool_output: int = 30000
+    ollama_model: str = DEFAULT_OLLAMA_MODEL
+    ollama_host: str = "http://localhost:11434"
+    # Context window to ask Ollama for. Bigger remembers more of the conversation
+    # but needs more memory (RAM or graphics card).
+    ollama_num_ctx: int = 16384
 
     @property
     def home(self) -> Path:
@@ -71,14 +79,28 @@ class Config:
         cfg = cls()
         path = aqua_home() / "config.json"
         if path.exists():
-            data = json.loads(path.read_text())
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
             known = {f.name for f in fields(cls)}
             for key, value in data.items():
                 if key in known:
                     setattr(cfg, key, value)
+        if provider := os.environ.get("AQUA_PROVIDER"):
+            cfg.provider = provider
         if model := os.environ.get("AQUA_MODEL"):
-            cfg.model = model
+            cfg.set_model(model)
+        if host := os.environ.get("OLLAMA_HOST"):
+            cfg.ollama_host = host if "://" in host else f"http://{host}"
         return cfg
+
+    @property
+    def active_model(self) -> str:
+        return self.ollama_model if self.provider == "ollama" else self.model
+
+    def set_model(self, model: str) -> None:
+        if self.provider == "ollama":
+            self.ollama_model = model
+        else:
+            self.model = model
 
     def to_dict(self) -> dict:
         return asdict(self)

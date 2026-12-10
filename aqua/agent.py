@@ -42,9 +42,18 @@ class Agent:
         ui: UI,
         cwd: Path | None = None,
         session: Session | None = None,
+        backend: Any = None,
     ):
         self.config = config
         self.client = client
+        if backend is None and config.provider == "ollama":
+            from .ollama import OllamaBackend
+
+            backend = OllamaBackend(config)
+        self.backend = backend
+        if config.provider == "ollama":
+            # Local models have small context windows: keep tool output short.
+            config.max_tool_output = min(config.max_tool_output, 8000)
         self.ui = ui
         self.cwd = (cwd or Path.cwd()).resolve()
         config.ensure_dirs()
@@ -53,7 +62,8 @@ class Agent:
         self.registry = build_registry(self.memory, self.skills)
         self.session = session or Session(config)
         if not self.session.system:
-            self.session.system = build_system_prompt(self.memory, self.skills, self.cwd)
+            web = config.web_tools and config.provider != "ollama"
+            self.session.system = build_system_prompt(self.memory, self.skills, self.cwd, web=web)
         self.ctx = ToolContext(config=config, cwd=self.cwd, approve=self._approve)
         self.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
 
@@ -101,6 +111,14 @@ class Agent:
 
     def _stream_once(self) -> Any:
         """Stream one model response, showing it as it arrives."""
+        if self.backend is not None:
+            return self.backend.stream(
+                self.session.system,
+                self.session.messages,
+                self.registry.definitions(),
+                self.ui,
+                self.config.show_thinking,
+            )
         with self.client.beta.messages.stream(**self.request_params()) as stream:
             for event in stream:
                 etype = getattr(event, "type", None)
