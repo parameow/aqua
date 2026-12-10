@@ -991,3 +991,5 @@ details.adv[open] > summary { margin-bottom: 12px; }
 .ready-list { margin: 4px 0 10px; font-size: 13px; }
 .ready-list > summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
 .ready-list .checks { margin-top: 6px; }
+/* The helpers' logos: filled shapes in white on each helper's colour. */
+.who svg.logo { width: 62%; height: 62%; fill: currentColor; stroke: none; }

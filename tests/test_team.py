@@ -16,7 +16,7 @@ from skein.tools import ToolContext, build_registry
 
 # A stand-in for each helper's CLI. It logs how it was called, then answers the
 # way the real tool does: JSON on stdout (claude, gemini), the -o file (codex),
-# or a file named in the prompt (antigravity).
+# or one JSON answer (antigravity).
 FAKE = textwrap.dedent(
     """\
     #!{python}
@@ -48,8 +48,21 @@ FAKE = textwrap.dedent(
             sys.exit(1)
         print(json.dumps({{"response": "gemini says hi", "stats": {{}}}}))
     elif kind == "agy":
-        path = re.search(r"to this file: (.+)$", args[args.index("-p") + 1].strip()).group(1)
-        open(path, "w").write("antigravity answer")
+        task = args[args.index("-p") + 1]
+        found = re.search(r"in this file. Read it and do what it says: (.+)$", task)
+        if found:
+            task = open(found.group(1)).read()
+        if behaviour == "error":
+            print(json.dumps({{"status": "ERROR", "error": {{"message": "model not found"}}, "response": ""}}))
+            sys.exit(3)
+        if behaviour == "cut":
+            print(json.dumps({{"status": "SUCCESS", "finished_reason": "print_timeout", "response": "half done"}}))
+            sys.exit(3)
+        print(json.dumps({{"status": "SUCCESS", "response": "antigravity answer: " + task[:20],
+                          "denied_actions": [{{"action": "command(rm -rf build)"}}] if behaviour == "denied" else []}},
+                         indent=2), flush=True)
+        if behaviour == "linger":
+            time.sleep(60)
     """
 )
 
@@ -114,10 +127,48 @@ def test_gemini_answer_and_error(config, workdir, fakes, monkeypatch):
         team.run("gemini", "Summarise", "look", str(workdir), config)
 
 
-def test_antigravity_answer_file(config, workdir, fakes):
+def test_antigravity_json_answer(config, workdir, fakes):
     out = team.run("antigravity", "Build it", "work", str(workdir), config)
-    assert out.endswith("antigravity answer")
-    assert "--dangerously-skip-permissions" in fakes()[0]["args"]
+    assert out.endswith("antigravity answer: Build it")
+    call = fakes()[0]
+    assert "--dangerously-skip-permissions" in call["args"]
+    assert call["args"][call["args"].index("--output-format") + 1] == "json"
+    assert call["cwd"] == str(workdir) and call["stdin"] == ""
+    out = team.run("antigravity", "Look around", "look", str(workdir), config)
+    args = fakes()[1]["args"]
+    assert args[args.index("--mode") + 1] == "plan" and "--dangerously-skip-permissions" not in args
+
+
+def test_antigravity_long_task_goes_in_a_file(config, workdir, fakes):
+    task = "Make it " + "really " * 2000 + "good"
+    out = team.run("antigravity", task, "work", str(workdir), config)
+    assert "antigravity answer: Make it really" in out
+    args = fakes()[0]["args"]
+    assert task not in " ".join(args) and "--add-dir" in args
+
+
+@pytest.mark.parametrize("behaviour, expected", [
+    ("error", "model not found"),
+    ("cut", "ran out of time.*half done"),
+])
+def test_antigravity_failures(config, workdir, fakes, monkeypatch, behaviour, expected):
+    monkeypatch.setenv("FAKE_BEHAVIOUR", behaviour)
+    with pytest.raises(team.HelperError, match=f"(?s){expected}"):
+        team.run("antigravity", "Build it", "work", str(workdir), config)
+
+
+def test_antigravity_says_what_it_was_not_allowed_to_do(config, workdir, fakes, monkeypatch):
+    monkeypatch.setenv("FAKE_BEHAVIOUR", "denied")
+    out = team.run("antigravity", "Clean up", "look", str(workdir), config)
+    assert "wasn't allowed to: command(rm -rf build)" in out
+
+
+def test_antigravity_stopped_when_it_hangs_after_answering(config, workdir, fakes, monkeypatch):
+    monkeypatch.setenv("FAKE_BEHAVIOUR", "linger")
+    monkeypatch.setattr(team, "AFTER_ANSWER_GRACE", 1.0)
+    started = time.monotonic()
+    out = team.run("antigravity", "Build it", "work", str(workdir), config)
+    assert out.endswith("antigravity answer: Build it") and time.monotonic() - started < 15
 
 
 def test_sign_in_hint(config, workdir, fakes, monkeypatch):
@@ -179,7 +230,7 @@ def test_prompt_lists_installed_helpers(config, workdir, fakes, memory, skills, 
     monkeypatch.setattr(team, "find_executable", lambda h, c: None if h.key == "gemini" else real(h, c))
     section = team.prompt_section(config)
     assert "- claude: Claude by Anthropic" in section
-    assert "- antigravity:" in section and "experimental" in section
+    assert "- antigravity:" in section and "experimental" not in section
     assert "Not installed: Gemini." in section
     prompt = build_system_prompt(memory, skills, workdir, team_section=section)
     assert prompt.endswith(section)
