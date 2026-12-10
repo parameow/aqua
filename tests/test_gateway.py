@@ -825,7 +825,7 @@ def test_daily_summary_is_written_without_a_model_and_sent(gw):
     assert "“Morning news” failed: no internet" in text and "Robin wants to talk to Skein on Telegram" in text
     saved = bg.schedules.get(job["id"])
     assert saved["last_status"] == "Done" and saved["runs"] == 1
-    chat_file = _json.loads((config.sessions_dir / f"{saved['last_session']}.json").read_text())
+    chat_file = _json.loads((config.sessions_dir / f"{saved['last_session']}.json").read_text(encoding="utf-8"))
     assert chat_file["source"] == "schedule" and chat_file["messages"][1]["content"][0]["text"].startswith("**Your day")
     with pytest.raises(ValueError):
         bg.schedules.add("x", "y", "every day at 9pm", kind="weird")
