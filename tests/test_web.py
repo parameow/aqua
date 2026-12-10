@@ -365,7 +365,7 @@ def test_display_items_pairs_tools_with_results():
     assert items[2]["output"] == "a.txt\nb.txt" and items[2]["status"] == "done"
     assert items[2]["summary"] == "ls"
     # The reasoning stays with the reply it led to, not as a separate message.
-    assert items[1] == {"kind": "assistant", "text": "Looking.", "thinking": "Check the folder first."}
+    assert items[1] == {"kind": "assistant", "text": "Looking.", "thinking": "Check the folder first.", "msg": 1}
     assert "sig" not in json.dumps(items)
 
 
@@ -979,8 +979,11 @@ def test_local_reasoning_is_kept(config, workdir):
     replies = [[thought, chunk("All good."), final()]]
     with running_app(config, workdir, replies) as (client, app, _):
         state = _chat(client, "check")
-        assert state["items"][1] == {"kind": "assistant", "text": "All good.", "thinking": "Check the folder."}
+        # A local model wrote it, so it can be rated (and teach your own model).
+        assert state["items"][1] == {"kind": "assistant", "text": "All good.", "thinking": "Check the folder.",
+                                     "msg": 1, "local": True}
         assert app.agent.session.thinking == {"1": "Check the folder."}
+        assert app.agent.session.authors == {"1": "ollama:qwen3:8b"}
         # and it is still there after reopening the chat
         sid = app.agent.session.id
         client.json("POST", "/api/new", {})
@@ -1088,3 +1091,74 @@ def test_chats_from_telegram_are_marked(web):
     _, state = client.json("GET", "/api/state")
     row = next(r for r in state["sessions"] if r["id"] == s.id)
     assert row["source"] == "telegram"
+
+
+# -- rating replies, questions, the setup check and your own model ------------------------------
+
+
+def test_rating_replies_makes_training_examples(config, workdir):
+    from skein import training
+
+    config.approvals = "auto"
+    with running_app(config, workdir, WRITE_NOTES) as (client, app, _):
+        state = _chat(client, "make notes.txt")
+        reply = state["items"][-1]
+        assert reply["local"] and reply["msg"] == 3 and "rating" not in reply
+        sid = app.agent.session.id
+        assert client.json("POST", "/api/rate", {"session": sid, "index": 0, "value": 1})[0] == 400  # not a reply
+        assert client.json("POST", "/api/rate", {"session": sid, "index": 3, "value": 5})[0] == 400
+        assert client.json("POST", "/api/rate", {"session": sid, "index": 3, "value": 1}) == (200, {"ok": True, "value": 1})
+        assert client.json("GET", "/api/state")[1]["items"][-1]["rating"] == 1
+        # A chat with Claude: liked, but never used for training.
+        claude = Session(config)
+        claude.system = "sys"
+        claude.messages = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": [{"type": "text", "text": "Hello!"}]}]
+        claude.authors = {"1": "anthropic:some-claude-model"}
+        claude.save()
+        assert client.json("POST", "/api/rate", {"session": claude.id, "index": 1, "value": 1})[0] == 200
+        path, got = training.export(config)
+        assert got.summary() == {"examples": 1, "liked": 2, "from_claude": 1, "disliked": 0, "chats": 1}
+        (ex,) = [json.loads(line) for line in path.read_text().splitlines()]
+        assert ex["prompt"][0]["role"] == "system" and ex["prompt"][-1] == {"role": "user", "content": "make notes.txt"}
+        roles = [m["role"] for m in ex["completion"]]
+        assert roles == ["assistant", "tool", "assistant"]
+        assert ex["completion"][0]["tool_calls"][0]["function"]["name"] == "write_file"
+        assert ex["completion"][-1]["content"] == "Done, notes.txt says hello."
+        assert ex["model"] == "qwen3:8b" and any(t["function"]["name"] == "write_file" for t in ex["tools"])
+        # Taking the 👍 back removes it.
+        client.json("POST", "/api/rate", {"session": sid, "index": 3, "value": 0})
+        assert training.collect(config).summary()["examples"] == 0
+        model = client.json("GET", "/api/model")[1]
+        assert model["examples"]["from_claude"] == 1 and model["min_examples"] == 20 and model["busy"] == ""
+        assert model["suggested_base"] in model["bases"]
+        # Training needs enough examples first.
+        status, r = client.json("POST", "/api/model/train", {"base": "Qwen/Qwen3-0.6B"})
+        assert status == 400 and "at least 20" in r["error"]
+        assert client.json("POST", "/api/model/train", {"base": "nope"})[0] == 400
+        assert client.json("POST", "/api/model/use", {"name": "bad name;"})[0] == 400
+
+
+def test_questions_in_the_app(config, workdir):
+    replies = [[chunk(tool_calls=[{"function": {"name": "ask_user", "arguments": {"question": "Tabs or spaces?",
+                                                                                  "choices": ["Tabs", "Spaces"]}}}]), final()],
+               [chunk("Spaces, then."), final()]]
+    with running_app(config, workdir, replies) as (client, app, _):
+        client.json("POST", "/api/chat", {"text": "set up the editor"})
+        state = client.wait_for(lambda s: s["questions"])
+        (q,) = state["questions"]
+        assert q["question"] == "Tabs or spaces?" and q["choices"] == ["Tabs", "Spaces"]
+        assert client.json("POST", "/api/answer", {"id": q["id"], "answer": "  "})[0] == 400
+        assert client.json("POST", "/api/answer", {"id": "nope", "answer": "x"})[0] == 404
+        assert client.json("POST", "/api/answer", {"id": q["id"], "answer": "Spaces"})[0] == 200
+        state = client.wait_for(lambda s: not s["running"])
+        assert state["items"][-1]["text"] == "Spaces, then." and not state["questions"]
+        assert "The user answered: Spaces" in json.dumps(client.fake.requests[-1]["messages"])
+
+
+def test_setup_check_and_voice_state(web):
+    client, app, _ = web
+    status, r = client.json("GET", "/api/doctor")
+    assert status == 200 and r["checks"][0]["name"] == "Python"
+    assert any(c["name"] == "Ollama" for c in r["checks"])  # the fake one doesn't list models: reported, not raised
+    status, g = client.json("GET", "/api/gateway")
+    assert status == 200 and "voice" in g and g["voice_installing"] is False

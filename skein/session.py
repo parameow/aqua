@@ -81,6 +81,14 @@ class Session:
         self.thinking: dict[str, str] = {}
         # Where the chat happens: "" (the app or terminal), "telegram", "discord" or "schedule".
         self.source: str = ""
+        # Which model wrote each assistant message ("ollama:qwen3:8b"), by message index.
+        self.authors: dict[str, str] = {}
+        # The user's thumbs up (1) or down (-1) on a reply, by message index.
+        self.ratings: dict[str, int] = {}
+        # The checklist the model keeps for long jobs (the todo tool).
+        self.todos: list[dict] = []
+        # Turns and tool calls since the last background review (see review.py).
+        self.review: dict[str, int] = {}
 
     @property
     def path(self) -> Path:
@@ -100,6 +108,10 @@ class Session:
             "tool_times": self.tool_times,
             "thinking": self.thinking,
             "source": self.source,
+            "authors": self.authors,
+            "ratings": self.ratings,
+            "todos": self.todos,
+            "review": self.review,
         }
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -117,13 +129,20 @@ class Session:
         s.tool_times = data.get("tool_times") or {}
         s.thinking = data.get("thinking") or {}
         s.source = data.get("source") or ""
+        s.authors = data.get("authors") or {}
+        s.ratings = data.get("ratings") or {}
+        s.todos = data.get("todos") or []
+        s.review = data.get("review") or {}
         s.cwd = data.get("cwd") or folder_from_prompt(s.system)
         return s
 
     def drop_from(self, index: int) -> None:
         """Remove messages from index on, and what was kept about them."""
         del self.messages[index:]
-        self.thinking = {k: v for k, v in self.thinking.items() if k.isdigit() and int(k) < index}
+        keep = lambda d: {k: v for k, v in d.items() if k.isdigit() and int(k) < index}  # noqa: E731
+        self.thinking = keep(self.thinking)
+        self.authors = keep(self.authors)
+        self.ratings = keep(self.ratings)
 
     @staticmethod
     def file_for(config: Config, session_id: str) -> Path:

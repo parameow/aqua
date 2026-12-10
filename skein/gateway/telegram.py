@@ -12,6 +12,8 @@ from .core import Adapter, Incoming
 from .format import split_message, telegram_html
 from .net import reach_error, urlopen
 
+MAX_VOICE = 20 * 1024 * 1024
+
 API = "https://api.telegram.org"
 MAX_IMAGE = 8_000_000
 
@@ -54,14 +56,14 @@ class TelegramAdapter(Adapter):
             raise TelegramError(400, body.get("description") or "request failed")
         return body.get("result")
 
-    def download(self, file_id: str) -> bytes | None:
+    def download(self, file_id: str, limit: int = MAX_IMAGE) -> bytes | None:
         info = self.call("getFile", file_id=file_id)
         path = (info or {}).get("file_path")
-        if not path or (info.get("file_size") or 0) > MAX_IMAGE:
+        if not path or (info.get("file_size") or 0) > limit:
             return None
         with urlopen(f"{self.api}/file/bot{self.token}/{path}", timeout=60) as r:
-            data = r.read(MAX_IMAGE + 1)
-        return data if len(data) <= MAX_IMAGE else None
+            data = r.read(limit + 1)
+        return data if len(data) <= limit else None
 
     # -- the loop -------------------------------------------------------------------
 
@@ -86,9 +88,14 @@ class TelegramAdapter(Adapter):
             self.call("setMyCommands", commands=[
                 {"command": "new", "description": "Start a fresh chat"},
                 {"command": "stop", "description": "Stop what Skein is doing"},
+                {"command": "retry", "description": "Answer my last message again"},
+                {"command": "undo", "description": "Forget my last message and the answer"},
+                {"command": "title", "description": "See or rename this chat"},
+                {"command": "usage", "description": "How full this chat's memory is"},
                 {"command": "status", "description": "Model and whether it's busy"},
                 {"command": "model", "description": "See or change the model"},
                 {"command": "personality", "description": "See or change the personality"},
+                {"command": "sethome", "description": "Send scheduled results here"},
                 {"command": "help", "description": "What Skein can do here"},
             ])
         except (TelegramError, OSError):
@@ -177,8 +184,12 @@ class TelegramAdapter(Adapter):
                 pass
         sender = msg.get("from") or {}
         name = " ".join(x for x in (sender.get("first_name"), sender.get("last_name")) if x) or sender.get("username") or ""
-        self.gateway.handle(Incoming(self.platform, str(chat.get("id")), str(sender.get("id", "")),
-                                     name, text, images))
+        incoming = Incoming(self.platform, str(chat.get("id")), str(sender.get("id", "")), name, text, images)
+        audio = msg.get("voice") or msg.get("audio") or msg.get("video_note")
+        if audio and audio.get("file_id"):
+            incoming.voice = lambda fid=audio["file_id"]: self.download(fid, MAX_VOICE)
+            incoming.voice_suffix = ".mp4" if msg.get("video_note") else ".ogg" if msg.get("voice") else ".mp3"
+        self.gateway.handle(incoming)
 
     # -- sending ------------------------------------------------------------------
 
@@ -187,7 +198,9 @@ class TelegramAdapter(Adapter):
         for i, piece in enumerate(pieces):
             markup = None
             if buttons and i == len(pieces) - 1:
-                markup = {"inline_keyboard": [[{"text": label, "callback_data": data} for label, data in buttons]]}
+                keys = [{"text": label, "callback_data": data} for label, data in buttons]
+                # Two buttons side by side; more (a question's choices) one per row.
+                markup = {"inline_keyboard": [keys] if len(keys) <= 2 else [[k] for k in keys]}
             try:
                 self.call("sendMessage", chat_id=chat_id, text=telegram_html(piece), parse_mode="HTML",
                           disable_web_page_preview=True, reply_markup=markup)

@@ -10,11 +10,12 @@ from typing import Any, Protocol
 from .checkpoints import Checkpoints
 from .config import Config
 from .memory import MemoryStore
-from . import team
+from . import context_files, review, team
 from .prompt import build_system_prompt
 from .session import NOTE_PREFIX, Session, dump_block
 from .skills import SkillStore
 from .tools import ToolContext, build_registry, server_tools
+from .tools.danger import is_danger
 
 MAX_TOOL_ROUNDS = 90
 MAX_PAUSE_RESUMES = 10
@@ -69,12 +70,16 @@ class Agent:
         self.registry = build_registry(self.memory, self.skills, config.disabled_tools)
         if not self.session.system:
             web = self.web_enabled
+            project = context_files.load(self.cwd)
+            for path, why in project.blocked.items():
+                ui.notice(f"Didn't read {path}: it contains suspicious instructions ({', '.join(why)}).")
             self.session.system = build_system_prompt(
                 self.memory, self.skills, self.cwd, web=web,
                 team_section=team.prompt_section(config) if config.tool_enabled("team") else "",
                 surface=getattr(ui, "surface", "terminal"),
                 personality=config.personality, soul=config.soul(),
                 recall=config.tool_enabled("recall"), schedule=config.tool_enabled("schedule"),
+                project=project.text,
             )
         self.checkpoints = Checkpoints(config.home, self.session.id)
         # The tool call running now (its file changes are saved under this id).
@@ -90,7 +95,11 @@ class Agent:
             checkpoint=lambda path: self.checkpoints.before(self.current_tool_id, path),
             origin=getattr(ui, "origin", "app" if getattr(ui, "surface", "") == "app" else "terminal"),
             session_id=self.session.id,
+            session=self.session,
+            ask=getattr(ui, "ask", None),
         )
+        self.max_rounds = MAX_TOOL_ROUNDS
+        self._reviewing = False
         self.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
         # How much of the context window the last request filled, in tokens.
         self.context_tokens = 0
@@ -103,7 +112,7 @@ class Agent:
     # -- approvals ------------------------------------------------------------
 
     def _approve(self, description: str) -> bool:
-        if self.config.approvals == "auto":
+        if self.config.approvals == "auto" and not is_danger(description):
             return True
         return self.ui.approve(description)
 
@@ -220,7 +229,8 @@ class Agent:
 
         pauses = 0
         final_text = ""
-        for _round in range(MAX_TOOL_ROUNDS):
+        tool_calls = 0
+        for _round in range(self.max_rounds):
             response = self._next_response()
             self._track_usage(response)
             container = getattr(response, "container", None)
@@ -240,6 +250,7 @@ class Agent:
             if getattr(response, "thinking", ""):
                 self.session.thinking[str(len(self.session.messages))] = response.thinking
             self.session.messages.append({"role": "assistant", "content": content})
+            self.session.authors[str(len(self.session.messages) - 1)] = f"{self.config.provider}:{self.config.active_model}"
             self.session.save()
             final_text = "".join(b.text for b in response.content if b.type == "text")
 
@@ -256,13 +267,15 @@ class Agent:
             if not tool_uses:
                 if response.stop_reason == "max_tokens":
                     self.ui.notice("Reply cut off at the output token limit.")
+                review.after_turn(self, tool_calls)
                 return final_text
+            tool_calls += len(tool_uses)
 
             results = self._run_tools(tool_uses, truncated=response.stop_reason == "max_tokens")
             self.session.messages.append({"role": "user", "content": results})
             self.session.save()
 
-        self.ui.notice(f"Stopped after {MAX_TOOL_ROUNDS} tool rounds. Say 'continue' to keep going.")
+        self.ui.notice(f"Stopped after {self.max_rounds} tool rounds. Say 'continue' to keep going.")
         return final_text
 
     def _run_tools(self, tool_uses: list, truncated: bool) -> list[dict]:

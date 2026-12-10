@@ -44,6 +44,17 @@ def _summary(name: str, args: dict) -> str:
         return f"{action} {args.get('id', '')}".strip()
     if name == "recall":
         return args.get("query", "")
+    if name == "todo":
+        items = args.get("todos")
+        if not isinstance(items, list):
+            return "read the checklist"
+        done = sum(1 for t in items if isinstance(t, dict) and t.get("status") == "completed")
+        now = next((t.get("content", "") for t in items if isinstance(t, dict) and t.get("status") == "in_progress"), "")
+        return (f"{now} · " if now else "") + f"{done} of {len(items)} done"
+    if name == "ask_user":
+        return args.get("question", "")
+    if name == "process":
+        return f"{args.get('action', '')} {args.get('id', '')}".strip()
     if name in ("skill_view", "skill_manage"):
         return f"{args.get('action', 'view')} {args.get('name', '')}".strip()
     return ", ".join(f"{k}={v!r}" for k, v in args.items())
@@ -103,12 +114,15 @@ def display_items(
     times: dict | None = None,
     thinking: dict | None = None,
     undo: dict | None = None,
+    authors: dict | None = None,
+    ratings: dict | None = None,
 ) -> list[dict]:
     """Convert a saved conversation into a flat list of items to show.
 
     kinds: user, assistant (markdown text), tool (a call with its result), web (a
     server-side web search or fetch), notice (something the app told the model).
-    thinking: reasoning by assistant message index; undo: tool id -> "ready" | "reverted"."""
+    thinking: reasoning by assistant message index; undo: tool id -> "ready" | "reverted".
+    authors and ratings (by message index) mark replies a local model wrote, and the thumbs given."""
     from .session import is_note
 
     items: list[dict] = []
@@ -147,6 +161,15 @@ def display_items(
                     else:
                         items.append({"kind": "assistant", "text": b["text"], **({"thinking": thought} if thought else {})})
                         thought = ""
+                    # The reply's message, for 👍/👎 (only local models' replies can teach one).
+                    items[-1]["msg"] = index
+                    if str((authors or {}).get(str(index), "")).startswith("ollama:"):
+                        items[-1]["local"] = True
+                        if (ratings or {}).get(str(index)):
+                            items[-1]["rating"] = ratings[str(index)]
+                    else:
+                        items[-1].pop("local", None)
+                        items[-1].pop("rating", None)
                 elif btype == "tool_use":
                     if thought:  # reasoning before a step: keep it with a (textless) reply
                         items.append({"kind": "assistant", "text": "", "thinking": thought})

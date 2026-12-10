@@ -32,6 +32,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .. import __version__, team
+from .. import doctor, own_model, starter_skills, training
 from ..background import RESERVED_COMMANDS, Background
 from ..config import SOUL_LIMIT, Config
 from ..gateway.store import PLATFORMS
@@ -125,6 +126,7 @@ class WebUI:
         self.bus = app.bus
         self.stop = threading.Event()
         self.pending: dict[str, dict] = {}
+        self.questions: dict[str, dict] = {}
         self._lock = threading.Lock()
         self._tool_started = 0.0
         self._out_lock = threading.Lock()
@@ -205,6 +207,10 @@ class WebUI:
     def notice(self, message: str) -> None:
         self.bus.emit("notice", message=message)
 
+    def learned(self, what: str) -> None:
+        """A background review changed memory or skills."""
+        self.bus.emit("learned", text=what)
+
     def approve(self, description: str) -> bool:
         approval_id = secrets.token_hex(4)
         done = threading.Event()
@@ -233,6 +239,36 @@ class WebUI:
             entry["event"].set()
         return True
 
+    def ask(self, question: str, choices: list) -> str | None:
+        qid = secrets.token_hex(4)
+        done = threading.Event()
+        with self._lock:
+            self.questions[qid] = {"id": qid, "question": question, "choices": list(choices),
+                                   "event": done, "answer": None}
+        self.bus.emit("question", id=qid, question=question, choices=list(choices))
+        try:
+            while not done.wait(0.2):
+                self._check()
+        finally:
+            with self._lock:
+                entry = self.questions.pop(qid, None)
+            answer = (entry or {}).get("answer")
+            self.bus.emit("question_answered", id=qid, answer=answer)
+        return answer
+
+    def answer(self, qid: str, answer: str) -> bool:
+        with self._lock:
+            entry = self.questions.get(qid)
+            if entry is None:
+                return False
+            entry["answer"] = answer
+            entry["event"].set()
+        return True
+
+    def question_list(self) -> list[dict]:
+        with self._lock:
+            return [{"id": e["id"], "question": e["question"], "choices": e["choices"]} for e in self.questions.values()]
+
     def pending_list(self) -> list[dict]:
         with self._lock:
             return [{"id": e["id"], "description": e["description"]} for e in self.pending.values()]
@@ -248,6 +284,11 @@ class App:
         self._lock = threading.Lock()
         self.running = False
         self._session_cache: dict[str, tuple] = {}
+        self._voice_installing = False
+        # Making or training your own model (one job at a time).
+        self._model_job = ""
+        self._model_log: list[str] = []
+        self._model_progress: dict = {}
         # Things to tell the model with the next message (e.g. "the user undid a change").
         self.pending_notes: list[str] = []
         self.agent = self._make_agent()
@@ -341,6 +382,23 @@ class App:
                 self.agent.session.title = ""
             self.agent.session.save()
         self.start_turn(new_text or "", images, notes)
+
+    def rate(self, session_id: str, index: int, value: int) -> int:
+        """👍 (1), 👎 (-1) or neither (0) on a reply. Liked replies of local models become
+        training examples (see skein/training.py)."""
+        if value not in (-1, 0, 1):
+            raise ValueError("value must be -1, 0 or 1")
+        session = self.agent.session
+        if session_id != session.id:
+            return training.rate(self.config, session_id, index, value)
+        if not (0 <= index < len(session.messages)) or session.messages[index].get("role") != "assistant":
+            raise ValueError("no reply there")
+        if value:
+            session.ratings[str(index)] = value
+        else:
+            session.ratings.pop(str(index), None)
+        session.save()
+        return value
 
     def rename_session(self, session_id: str, title: str) -> str:
         title = Session.rename(self.config, session_id, title)
@@ -538,6 +596,8 @@ class App:
             allowed["approvals"] = updates["approvals"]
         if isinstance(updates.get("show_thinking"), bool):
             allowed["show_thinking"] = updates["show_thinking"]
+        if isinstance(updates.get("learning_reviews"), bool):
+            allowed["learning_reviews"] = updates["learning_reviews"]
         if "personality" in updates:
             if updates["personality"] not in PERSONALITIES:
                 raise ValueError(f"personality must be one of {', '.join(PERSONALITIES)}")
@@ -580,7 +640,88 @@ class App:
     # -- Telegram, Discord and scheduled tasks ---------------------------------------
 
     def gateway_state(self) -> dict:
-        return {"active": self.background.active, **self.background.gateway.public()}
+        from .. import voice
+
+        return {"active": self.background.active, **self.background.gateway.public(),
+                "voice": voice.available(self.config), "voice_installing": self._voice_installing}
+
+    def install_voice(self) -> None:
+        """Install speech recognition in the background; the page hears when it's done."""
+        from .. import voice
+
+        if self._voice_installing or voice.available(self.config):
+            return
+        self._voice_installing = True
+        self.bus.emit("gateway")
+
+        def work() -> None:
+            notes: list[str] = []
+            ok = False
+            try:
+                ok = voice.install(notes.append)
+            finally:
+                self._voice_installing = False
+                self.bus.emit("voice_installed", ok=ok, message=notes[-1] if notes else "")
+                self.bus.emit("gateway")
+
+        threading.Thread(target=work, name="skein-voice-install", daemon=True).start()
+
+    # -- your own model ---------------------------------------------------------------
+
+    def model_state(self) -> dict:
+        return {**own_model.status(self.config), "busy": self._model_job,
+                "log": self._model_log[-12:], "progress": self._model_progress}
+
+    def model_action(self, action: str, body: dict) -> dict:
+        if action == "use":
+            name = str(body.get("name") or "skein").strip()
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}", name):
+                raise ValueError("That isn't a model name")
+            own_model.use(self.config, name)
+            self.config.provider, self.config.ollama_model = "ollama", name
+            self.bus.emit("settings")
+            return self.model_state()
+        if action not in ("make", "train"):
+            raise ValueError("unknown action")
+        if self._model_job:
+            raise ValueError("Already working on your model. Wait for it to finish.")
+        base = str(body.get("base") or "")
+        if action == "train" and base and base not in own_model.BASES:
+            raise ValueError("Pick one of the listed Qwen models")
+        if action == "train" and not body.get("force"):
+            got = training.collect(self.config)
+            if len(got.examples) < own_model.MIN_EXAMPLES:
+                raise ValueError(f"You have {len(got.examples)} good examples; training needs at least "
+                                 f"{own_model.MIN_EXAMPLES}. Give 👍 to good answers from your local model.")
+        self._model_job, self._model_log, self._model_progress = action, [], {}
+
+        def say(line: str) -> None:
+            self._model_log = (self._model_log + [line])[-200:]
+            self.bus.emit("model_progress", line=line, progress=self._model_progress)
+
+        def progress(data: dict) -> None:
+            if data.get("stage") == "train":
+                self._model_progress = {k: data.get(k) for k in ("step", "total", "loss", "eta")}
+
+        def work() -> None:
+            ok, message = False, ""
+            try:
+                if action == "make":
+                    name = own_model.make_basic(self.config, str(body.get("from") or ""), "skein", say)
+                else:
+                    name = own_model.train(self.config, own_model.TrainOptions(base=base), say, progress)
+                ok, message = True, f"“{name}” is ready in Ollama."
+            except own_model.ModelError as e:
+                message = str(e)
+            except Exception as e:  # noqa: BLE001 - report anything to the page
+                message = f"{type(e).__name__}: {e}"
+            finally:
+                self._model_job = ""
+                say(message)
+                self.bus.emit("model_done", ok=ok, message=message)
+
+        threading.Thread(target=work, name=f"skein-model-{action}", daemon=True).start()
+        return self.model_state()
 
     def gateway_action(self, action: str, body: dict) -> dict:
         gw = self.background.gateway
@@ -609,6 +750,8 @@ class App:
         elif action == "forget":
             if not store.forget(platform, str(body.get("user_id") or "")):
                 raise ValueError("They weren't on the list.")
+        elif action == "voice":
+            self.install_voice()
         elif action != "reconnect":
             raise ValueError("unknown action")
         if action in ("token", "remove", "reconnect") and self.background.active:
@@ -698,6 +841,7 @@ class App:
                 "ollama_model": cfg.ollama_model,
                 "approvals": cfg.approvals,
                 "show_thinking": cfg.show_thinking,
+                "learning_reviews": cfg.learning_reviews,
                 "effort": cfg.effort,
                 "web_tools": cfg.web_tools,
                 "ollama_host": cfg.ollama_host,
@@ -720,10 +864,12 @@ class App:
             if cfg.provider != "ollama" else None,
             "session": {"id": agent.session.id, "title": agent.session.title, "source": agent.session.source},
             "items": display_items(agent.session.messages, agent.session.tool_times,
-                                   agent.session.thinking, agent.checkpoints.states()),
+                                   agent.session.thinking, agent.checkpoints.states(),
+                                   agent.session.authors, agent.session.ratings),
             "ui": self.ui_state(),
             "running": self.running,
             "approvals": self.ui.pending_list(),
+            "questions": self.ui.question_list(),
             "sessions": self.sessions(),
             "memory": {
                 t: {"entries": agent.memory.entries(t), "usage": agent.memory.usage(t)} for t in ("user", "memory")
@@ -904,6 +1050,15 @@ def make_handler(app: App, token: str, port: int):
         def _body(self, limit: int = 1_000_000) -> dict:
             length = int(self.headers.get("Content-Length") or 0)
             if length > limit:
+                # Read (and drop) what's being sent before answering, so the page gets the
+                # "too large" reply instead of a dropped connection. Past 64 MB, just hang up.
+                left = length if length <= 64 * 1024 * 1024 else 0
+                while left > 0:
+                    got = self.rfile.read(min(left, 1 << 16))
+                    if not got:
+                        break
+                    left -= len(got)
+                self.close_connection = True
                 raise ValueError("request too large")
             raw = self.rfile.read(length) if length else b"{}"
             data = json.loads(raw or b"{}")
@@ -966,6 +1121,10 @@ def make_handler(app: App, token: str, port: int):
                     return self._json(app.gateway_state())
                 if url.path == "/api/schedules":
                     return self._json(app.schedules_state())
+                if url.path == "/api/doctor":
+                    return self._json({"checks": doctor.as_dicts(doctor.run(app.config))})
+                if url.path == "/api/model":
+                    return self._json(app.model_state())
                 if url.path == "/api/skill":
                     name = (query.get("name") or [""])[0]
                     try:
@@ -1008,6 +1167,8 @@ def make_handler(app: App, token: str, port: int):
                 return self._json(app.gateway_action(path.rsplit("/", 1)[1], body))
             if path.startswith("/api/schedule/"):
                 return self._json(app.schedule_action(path.rsplit("/", 1)[1], body))
+            if path.startswith("/api/model/"):
+                return self._json(app.model_action(path.rsplit("/", 1)[1], body))
             if path == "/api/chat":
                 text = str(body.get("text") or "").strip()
                 images = _check_images(body.get("images"))
@@ -1032,6 +1193,19 @@ def make_handler(app: App, token: str, port: int):
                     return self._error(400, "decision must be allow, deny or always")
                 if not app.ui.resolve(str(body.get("id")), decision):
                     return self._error(404, "no such approval")
+                return self._json({"ok": True})
+            if path == "/api/rate":
+                try:
+                    value = app.rate(str(body.get("session") or ""), int(body.get("index", -1)), int(body.get("value", 0)))
+                except (TypeError, ValueError) as e:
+                    return self._error(400, str(e))
+                return self._json({"ok": True, "value": value})
+            if path == "/api/answer":
+                answer = " ".join(str(body.get("answer") or "").split())[:2000]
+                if not answer:
+                    return self._error(400, "The answer is empty")
+                if not app.ui.answer(str(body.get("id")), answer):
+                    return self._error(404, "That question was already answered")
                 return self._json({"ok": True})
             if path == "/api/new":
                 app.new_session()
@@ -1256,6 +1430,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.claude:
         config.provider = "anthropic"
     config.ensure_dirs()
+    starter_skills.install(config)
     token = _token(config)
 
     url = f"http://127.0.0.1:{args.port}/#t={token}"

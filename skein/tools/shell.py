@@ -11,6 +11,8 @@ import sys
 import threading
 import time
 
+from . import jobs
+from .danger import DANGER_MARK, blocked, risky
 from .base import Tool, ToolContext, ToolError
 
 IS_WINDOWS = sys.platform == "win32"
@@ -54,9 +56,15 @@ def is_read_only(command: str) -> bool:
 
 def _approval(args: dict, ctx: ToolContext) -> str | None:
     cmd = args["command"]
+    if blocked(cmd):
+        return None  # refused when it runs; no point asking
+    where = args.get("workdir") or str(ctx.cwd)
+    why = risky(cmd)
+    if why:
+        # Asked even when approvals are switched off.
+        return f"{DANGER_MARK}Careful: this command {why}.\nRun shell command in {where}:\n  {cmd}"
     if is_read_only(cmd):
         return None
-    where = args.get("workdir") or str(ctx.cwd)
     return f"Run shell command in {where}:\n  {cmd}"
 
 
@@ -88,10 +96,22 @@ def _pump(stream, sink: list[str], progress, lock: threading.Lock, mark: str = "
 
 
 def _run(args: dict, ctx: ToolContext) -> str:
+    why = blocked(args["command"])
+    if why:
+        raise ToolError(
+            f"Blocked: this command {why}, so Skein never runs it, even with approvals off. "
+            "Tell the user; if they really want it, they can run it themselves in a terminal."
+        )
     timeout = int(args.get("timeout") or ctx.config.shell_timeout)
     workdir = os.path.expanduser(args.get("workdir") or str(ctx.cwd))
     if not os.path.isdir(workdir):
         raise ToolError(f"workdir does not exist: {workdir}")
+    background = bool(args.get("background"))
+    if not background and jobs.never_ends(args["command"]):
+        raise ToolError(
+            "This command keeps running until it's stopped (a server or watcher), so it would hang here. "
+            "Run it again with background=true, then check on it with the process tool."
+        )
     if IS_WINDOWS:
         command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", args["command"]]
         shell = False
@@ -99,8 +119,8 @@ def _run(args: dict, ctx: ToolContext) -> str:
     else:
         command, shell = args["command"], True
         extra = {"start_new_session": True}  # so a stop ends its children too
-    try:
-        proc = subprocess.Popen(
+    def popen() -> subprocess.Popen:
+        return subprocess.Popen(
             command,
             shell=shell,
             cwd=workdir,
@@ -114,6 +134,23 @@ def _run(args: dict, ctx: ToolContext) -> str:
             env=dict(os.environ, PYTHONUNBUFFERED="1"),
             **extra,
         )
+
+    if background:
+        try:
+            job = jobs.start(args["command"], workdir, popen, _kill)
+        except OSError as e:
+            raise ToolError(f"Couldn't start the command: {e}") from e
+        # A moment for it to fail straight away (a typo, a port in use).
+        end = time.monotonic() + 3
+        while job.running and time.monotonic() < end:
+            time.sleep(0.1)
+        early = job.new_output().rstrip()
+        state = "is running" if job.running else job.status()
+        return (f"Started background job {job.id}; it {state}.\n"
+                + (f"First output:\n{early[-4000:]}\n" if early else "")
+                + "Check on it with the process tool (poll, log, wait, kill).")
+    try:
+        proc = popen()
     except OSError as e:
         raise ToolError(f"Couldn't start the command: {e}") from e
     out: list[str] = []
@@ -172,6 +209,11 @@ shell_tool = Tool(
                 "description": "Directory to run in. Defaults to the directory Skein was started in.",
             },
             "timeout": {"type": "integer", "description": "Seconds before the command is killed."},
+            "background": {
+                "type": "boolean",
+                "description": "Start it and return at once, for commands that keep running (servers, "
+                               "watchers, long builds). Check on it with the process tool.",
+            },
         },
         "required": ["command"],
     },

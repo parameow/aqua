@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..config import Config
-from ..session import Session
+from ..session import Session, user_text
 from .store import PLATFORMS, GatewayStore
 
 APPROVAL_TIMEOUT = 15 * 60
@@ -30,9 +30,14 @@ Talk to me like you would in the app. I can run commands, work with files, searc
 
 /new — start a fresh chat
 /stop — stop what I'm doing
+/retry — answer your last message again
+/undo — forget your last message and my answer
+/title — see or rename this chat
+/usage — how much of the model's memory this chat uses
 /status — what I'm using and whether I'm busy
 /model — see or change the model
 /personality — see or change my personality
+/sethome — send scheduled results to this chat
 /help — this message"""
 
 
@@ -44,6 +49,9 @@ class Incoming:
     user_name: str
     text: str
     images: list[dict] = field(default_factory=list)
+    # A voice message: fetches the recording (only called for people who are allowed in).
+    voice: Callable[[], bytes | None] | None = None
+    voice_suffix: str = ".ogg"
 
 
 class Adapter:
@@ -142,6 +150,9 @@ class ChatUI:
     def approve(self, description: str) -> bool:
         return self.runner.ask_approval(description)
 
+    def ask(self, question: str, choices: list) -> str | None:
+        return self.runner.ask_question(question, choices)
+
 
 class ChatRunner:
     """Runs one conversation's messages, one at a time, in its own thread."""
@@ -158,6 +169,7 @@ class ChatRunner:
         self.agent: Any = None
         self.saved_mtime = 0.0
         self.approvals: dict[str, dict] = {}
+        self.questions: dict[str, dict] = {}
         self.ui = ChatUI(self)
 
     # -- sending ------------------------------------------------------------------
@@ -258,6 +270,30 @@ class ChatRunner:
             self.say(n)
         self.gateway.emit("gateway_chat", key=self.key)
 
+    def last_turn(self) -> tuple[int, str] | None:
+        """(index, text) of the last message the user typed in this chat, if any."""
+        agent = self._ensure_agent(self.ui)
+        msgs = agent.session.messages
+        for i in range(len(msgs) - 1, -1, -1):
+            if msgs[i].get("role") == "user":
+                text = user_text(msgs[i].get("content"))
+                if text is not None:
+                    return i, text
+        return None
+
+    def forget_last_turn(self) -> str | None:
+        """Remove the last message the user typed and everything after. Returns its text."""
+        found = self.last_turn()
+        if found is None:
+            return None
+        index, text = found
+        session = self.agent.session
+        session.drop_from(index)
+        session.save()
+        self.saved_mtime = session.path.stat().st_mtime
+        self.gateway.emit("gateway_chat", key=self.key)
+        return text
+
     def new_chat(self) -> None:
         self.gateway.store.set_session(self.key, "")
         self.agent = None
@@ -286,6 +322,51 @@ class ChatRunner:
         finally:
             self.approvals.pop(approval_id, None)
         return entry["decision"] == "allow"
+
+    def ask_question(self, question: str, choices: list) -> str | None:
+        self.ui_flush()
+        qid = secrets.token_hex(4)
+        done = threading.Event()
+        entry = {"event": done, "answer": None, "choices": list(choices)}
+        self.questions[qid] = entry
+        a = self.adapter()
+        if a is None:
+            self.questions.pop(qid, None)
+            return None
+        text = f"❓ {question}"
+        if choices:
+            text += "\n\n" + "\n".join(f"{i}. {c}" for i, c in enumerate(choices, 1))
+            text += "\n\nTap one, or reply with your own answer."
+            a.ask(self.chat_id, text, [(c[:60], f"q:{qid}:{i}") for i, c in enumerate(choices)])
+        else:
+            a.send(self.chat_id, text)
+        end = time.monotonic() + APPROVAL_TIMEOUT
+        try:
+            while not done.wait(0.2):
+                if self.stop.is_set():
+                    raise KeyboardInterrupt
+                if time.monotonic() > end:
+                    self.say("No answer, so I'll decide myself.")
+                    return None
+        finally:
+            self.questions.pop(qid, None)
+        return entry["answer"]
+
+    def answer(self, qid: str | None, answer: str) -> bool:
+        """Answer a question (the newest one when qid is None)."""
+        if qid is None:
+            qid = next(reversed(self.questions), None) if self.questions else None
+        entry = self.questions.get(qid or "")
+        if entry is None:
+            return False
+        entry["answer"] = answer
+        entry["event"].set()
+        return True
+
+    def ui_flush(self) -> None:
+        ui = getattr(self.agent, "ui", None)
+        if ui is not None and hasattr(ui, "flush"):
+            ui.flush()
 
     def resolve(self, approval_id: str | None, decision: str) -> bool:
         """Answer an approval (the newest one when approval_id is None)."""
@@ -389,10 +470,35 @@ class Gateway:
 
     # -- incoming -----------------------------------------------------------------
 
+    def _hear(self, msg: Incoming, adapter: "Adapter") -> None:
+        """Turn a voice message into text, then handle it like a typed one."""
+        from .. import voice
+
+        if not voice.available(self.config):
+            adapter.send(msg.chat_id, "I can't listen to voice messages yet. To turn them on, open the Skein app "
+                                      "on the computer: Connections → Voice messages.")
+            return
+        try:
+            adapter.typing(msg.chat_id)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            audio = msg.voice() if msg.voice else None
+            heard = voice.transcribe(self.config, audio, msg.voice_suffix) if audio else ""
+        except Exception as e:  # noqa: BLE001
+            adapter.send(msg.chat_id, f"I couldn't make out that voice message ({e}).")
+            return
+        if not heard:
+            adapter.send(msg.chat_id, "I couldn't hear any words in that voice message.")
+            return
+        adapter.send(msg.chat_id, f"🎤 “{heard if len(heard) <= 400 else heard[:400] + '…'}”")
+        text = (msg.text + "\n\n" if msg.text else "") + heard
+        self.handle(Incoming(msg.platform, msg.chat_id, msg.user_id, msg.user_name, text, msg.images))
+
     def handle(self, msg: Incoming) -> None:
         """A message arrived from one of the services."""
         adapter = self.adapters.get(msg.platform)
-        if adapter is None or (not msg.text.strip() and not msg.images):
+        if adapter is None or (not msg.text.strip() and not msg.images and msg.voice is None):
             return
         if not self.store.allowed(msg.platform, msg.user_id):
             code, new = self.store.request(msg.platform, msg.user_id, msg.user_name or "Someone", msg.chat_id)
@@ -408,11 +514,17 @@ class Gateway:
             return
         if self.store.home(msg.platform) == "":
             self.store.set_home(msg.platform, msg.chat_id)
+        if msg.voice is not None:
+            threading.Thread(target=self._hear, args=(msg, adapter), daemon=True).start()
+            return
         runner = self.runner(msg.platform, msg.chat_id)
         text = msg.text.strip()
         word = text.lower().strip(" .!")
         if runner.approvals and not msg.images and (word in YES or word in NO):
             runner.resolve(None, "allow" if word in YES else "deny")
+            return
+        if runner.questions and text and not text.startswith("/"):
+            runner.answer(None, text)
             return
         if text.startswith("/"):
             if self._command(runner, text):
@@ -423,10 +535,18 @@ class Gateway:
         """A button was pressed. Returns the line to show in place of the buttons."""
         if not self.store.allowed(platform, user_id):
             return ""
+        runner = self.runners.get(f"{platform}:{chat_id}")
+        q = re.fullmatch(r"q:([0-9a-f]{8}):(\d)", data or "")
+        if q:
+            entry = runner.questions.get(q.group(1)) if runner else None
+            choices = (entry or {}).get("choices") or []
+            n = int(q.group(2))
+            if entry is None or n >= len(choices) or not runner.answer(q.group(1), choices[n]):
+                return "This question has expired."
+            return f"👉 {choices[n]}"
         m = re.fullmatch(r"a:([0-9a-f]{8}):(allow|deny)", data or "")
         if not m:
             return ""
-        runner = self.runners.get(f"{platform}:{chat_id}")
         if runner is None or not runner.resolve(m.group(1), m.group(2)):
             return "This request has expired."
         return "✅ Allowed" if m.group(2) == "allow" else "❌ Denied"
@@ -454,6 +574,46 @@ class Gateway:
                     runner.queue.clear()
             else:
                 runner.say("I'm not doing anything right now.")
+        elif cmd in ("retry", "undo"):
+            if runner.busy:
+                runner.say("I'm still working. Send /stop first.")
+                return True
+            text = runner.forget_last_turn()
+            if text is None:
+                runner.say("There's nothing to " + ("try again." if cmd == "retry" else "undo yet."))
+            elif cmd == "retry":
+                runner.submit(text, [])
+            else:
+                shown = text if len(text) <= 200 else text[:200] + "…"
+                runner.say(f"Forgot your last message and my answer:\n\n“{shown}”\n\n"
+                           "Files I changed stay changed; the app's Undo buttons can put them back.")
+        elif cmd == "title":
+            if runner.busy and rest:
+                runner.say("I'm still working. Send /stop first.")
+                return True
+            session = runner._ensure_agent(runner.ui).session
+            if not rest:
+                runner.say(f"This chat is called “{session.title or 'New chat'}”. Rename it with /title new name.")
+            else:
+                session.title = " ".join(rest.split())[:120]
+                session.save()
+                runner.saved_mtime = session.path.stat().st_mtime
+                runner.say(f"Renamed to “{session.title}”.")
+                self.emit("gateway_chat", key=runner.key)
+        elif cmd == "usage":
+            agent = runner._ensure_agent(runner.ui)
+            u = agent.usage
+            size = agent.context_tokens
+            limit = cfg.ollama_num_ctx if cfg.provider == "ollama" else 1_000_000
+            line = (f"This chat fills about {size:,} of {limit:,} tokens of the model's memory "
+                    f"({min(100, round(100 * size / limit)) if limit else 0}%)." if size
+                    else "No replies yet since I last started, so I can't measure this chat yet.")
+            spent = f"\nSince I started: {u['input'] + u['cache_read'] + u['cache_write']:,} tokens read, {u['output']:,} written."
+            runner.say(line + (spent if any(u.values()) else "") + "\nSend /new to start fresh if it gets slow.")
+        elif cmd == "sethome":
+            self.store.set_home(runner.platform, runner.chat_id)
+            runner.say("Done: scheduled tasks that report to " + runner.platform.capitalize() + " will come to this chat.")
+            self.emit("gateway")
         elif cmd == "status":
             where = "on this computer, via Ollama" if cfg.provider == "ollama" else "Claude, via the Anthropic API"
             asks = "asks before acting" if cfg.approvals != "auto" else "acts without asking"
