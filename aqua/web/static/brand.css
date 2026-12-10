@@ -1,63 +1,78 @@
-/* aqua brand. Change these to rebrand the app window, or put your own
-   brand.css (plus brand.js and logo.svg) in ~/.aqua/brand/ to override it
-   without touching the code. */
+/* aqua brand: the colours and fonts of the app window.
+
+   To rebrand without touching the code, put your own brand.css in
+   ~/.aqua/brand/ (next to brand.js, logo.svg and favicon.png). You only need
+   the variables you want to change, for example:
+
+     :root { --brand: #7c5cff; --brand-ink: #ffffff; }
+
+   Anything you leave out keeps aqua's default. Tints, shadows and hover states
+   are mixed from these colours, so they follow your brand automatically. */
 :root {
   --font-display: "Sora", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --font-text: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
 
-  /* Lagoon: the brand colour. Buttons, highlights, your messages. */
+  /* Lagoon: the brand colour. Buttons, highlights, focus rings. */
   --brand: #12b3c4;
-  --brand-ink: #04262e;          /* text on the brand colour */
+  --brand-ink: #03252c;          /* text on the brand colour */
   /* Deep sea: the sidebar. */
-  --deep: #05303b;
-  --deep-2: #0a4250;
-  --deep-ink: #e3f6f8;
-  --deep-muted: #8fc2ca;
+  --deep: #062a33;
+  --deep-2: #0c3a46;
+  --deep-ink: #e2f4f6;
+  --deep-muted: #86b5bd;
   /* Coral: anything that needs your attention (approvals, stop, errors). */
   --accent: #ff6b57;
   --accent-ink: #3a0c05;
 
   --radius: 14px;
 
-  /* Light theme */
-  --bg: #ffffff;
-  --surface: #f1f7f8;
-  --surface-2: #e5f0f2;
-  --line: #d6e5e8;
-  --ink: #0b2129;
-  --muted: #56707a;
-  --brand-text: #0a7d8b;         /* brand-coloured text and icons on --bg */
-  --accent-soft: #fff1ee;
-  --accent-text: #c23a24;
+  /* Light theme: a cool, quiet canvas with white cards floating on it. */
+  --bg: #f3f7f8;                 /* the canvas behind the conversation */
+  --raised: #ffffff;             /* cards, the composer, panels */
+  --surface: #eaf1f3;            /* subtle fills: code, chips, inputs */
+  --surface-2: #dfe9ec;          /* stronger fills, hover */
+  --line: #d8e3e6;               /* hairlines */
+  --ink: #0c1f26;
+  --muted: #5b6f77;
+  --brand-text: #087788;         /* brand-coloured text and icons on the canvas */
+  --accent-soft: #fff0ed;
+  --accent-text: #c03a25;
 }
 
+/* Dark theme: abyssal slate, crisp rather than muddy. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #061b22;
-    --surface: #0b2730;
-    --surface-2: #10323c;
-    --line: #183c46;
-    --ink: #e4f3f5;
-    --muted: #8ba9b0;
-    --brand-text: #4fd3e0;
-    --deep: #031419;
-    --deep-2: #0a2a33;
-    --accent-soft: #2b1512;
-    --accent-text: #ff8b7a;
+    --bg: #0a1015;
+    --raised: #111920;
+    --surface: #16212a;
+    --surface-2: #1d2a34;
+    --line: #23313c;
+    --ink: #e5eef2;
+    --muted: #8b9ba5;
+    --brand-text: #4fd6e3;
+    --deep: #060b0f;
+    --deep-2: #0f1a21;
+    --deep-ink: #dce8ec;
+    --deep-muted: #7c919b;
+    --accent-soft: #2a1613;
+    --accent-text: #ff8e7e;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #061b22;
-  --surface: #0b2730;
-  --surface-2: #10323c;
-  --line: #183c46;
-  --ink: #e4f3f5;
-  --muted: #8ba9b0;
-  --brand-text: #4fd3e0;
-  --deep: #031419;
-  --deep-2: #0a2a33;
-  --accent-soft: #2b1512;
-  --accent-text: #ff8b7a;
+  --bg: #0a1015;
+  --raised: #111920;
+  --surface: #16212a;
+  --surface-2: #1d2a34;
+  --line: #23313c;
+  --ink: #e5eef2;
+  --muted: #8b9ba5;
+  --brand-text: #4fd6e3;
+  --deep: #060b0f;
+  --deep-2: #0f1a21;
+  --deep-ink: #dce8ec;
+  --deep-muted: #7c919b;
+  --accent-soft: #2a1613;
+  --accent-text: #ff8e7e;
 }

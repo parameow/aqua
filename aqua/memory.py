@@ -97,6 +97,21 @@ class MemoryStore:
         self._save(target, entries)
         return f"Removed from {target}. {target}: {self.usage(target)}"
 
+    def update_entry(self, target: str, entry: str, content: str) -> str:
+        """Replace the entry whose text is exactly `entry` (used by the app window)."""
+        entries = self.entries(target)
+        old, new = entry.strip(), content.strip()
+        if old not in entries:
+            raise ValueError("That memory no longer exists")
+        if not new:
+            raise ValueError("The new text is empty. Delete the memory instead.")
+        if new != old and new in entries:
+            raise ValueError("That's already saved as another memory")
+        entries[entries.index(old)] = new
+        self._check_size(target, entries)
+        self._save(target, entries)
+        return f"Updated {target}. {target}: {self.usage(target)}"
+
     def render(self) -> str:
         """The memory section of the system prompt."""
         parts = []

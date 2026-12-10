@@ -15,6 +15,8 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
+import string
 import queue
 import secrets
 import sys
@@ -28,11 +30,19 @@ from urllib.parse import parse_qs, urlsplit
 
 from .. import __version__, team
 from ..config import Config
-from ..display import display_items, summarize_args
+from ..display import display_items, export_filename, export_markdown, summarize_args, tool_meta
 from ..errors import friendly_error
+from ..ollama import OllamaError, list_models, normalize_host
 from ..session import Session
 
 STATIC = Path(__file__).parent / "static"
+CLAUDE_MODELS = [
+    {"name": "claude-opus-5-5", "label": "Opus 5.5", "note": "Most capable"},
+    {"name": "claude-sonnet-5-5", "label": "Sonnet 5.5", "note": "Fast and capable, costs less"},
+    {"name": "claude-haiku-5-5", "label": "Haiku 5.5", "note": "Fastest, lowest cost"},
+]
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+MAX_DIR_ENTRIES = 500
 DEFAULT_PORT = 8642
 # Files a user may override in ~/.aqua/brand/ to rebrand the app window.
 BRAND_FILES = {"brand.css", "brand.js", "logo.svg", "favicon.png"}
@@ -86,6 +96,7 @@ class WebUI:
         self.stop = threading.Event()
         self.pending: dict[str, dict] = {}
         self._lock = threading.Lock()
+        self._tool_started = 0.0
 
     def cancelled(self) -> bool:
         return self.stop.is_set()
@@ -107,10 +118,12 @@ class WebUI:
 
     def tool_call(self, name: str, args: dict) -> None:
         self._check()
-        self.bus.emit("tool_call", name=name, summary=summarize_args(name, args))
+        self._tool_started = time.monotonic()
+        self.bus.emit("tool_call", name=name, summary=summarize_args(name, args), meta=tool_meta(name, args))
 
     def tool_result(self, name: str, output: str, is_error: bool) -> None:
-        self.bus.emit("tool_result", name=name, output=output[:20000], is_error=is_error)
+        elapsed = round(time.monotonic() - self._tool_started, 1) if self._tool_started else None
+        self.bus.emit("tool_result", name=name, output=output[:20000], is_error=is_error, elapsed=elapsed)
         self._check()
 
     def server_tool(self, name: str, args: dict) -> None:
@@ -161,6 +174,7 @@ class App:
         self._client = None
         self._lock = threading.Lock()
         self.running = False
+        self._session_cache: dict[str, tuple] = {}
         self.agent = self._make_agent()
 
     def _client_for(self):
@@ -200,7 +214,7 @@ class App:
         finally:
             with self._lock:
                 self.running = False
-            self.bus.emit("turn_end", error=error)
+            self.bus.emit("turn_end", error=error, usage=dict(self.agent.usage))
 
     def stop(self) -> None:
         self.ui.stop.set()
@@ -211,8 +225,100 @@ class App:
                 raise Busy()
             self.agent = self._make_agent(session)
 
+    def set_cwd(self, path: str) -> Path:
+        """Work in another folder. Starts a new chat there (the folder is part of the prompt)."""
+        folder = Path(os.path.expanduser(str(path or ""))).resolve()
+        if not folder.is_dir():
+            raise ValueError(f"Not a folder: {folder}")
+        with self._lock:
+            if self.running:
+                raise Busy()
+            self.cwd = folder
+            self.agent = self._make_agent()
+        self.config.save_overrides({"ui_cwd": str(folder)})
+        return folder
+
+    def retry(self, text: str | None = None) -> None:
+        """Run the latest user message again, optionally edited, dropping what came after it."""
+        with self._lock:
+            if self.running:
+                raise Busy()
+            messages = self.agent.session.messages
+            idx = next((i for i in range(len(messages) - 1, -1, -1)
+                        if messages[i].get("role") == "user" and isinstance(messages[i].get("content"), str)), None)
+            if idx is None:
+                raise ValueError("There's no message to retry yet")
+            original = messages[idx]["content"]
+            new_text = original if text is None else str(text).strip()
+            if not new_text:
+                raise ValueError("The message is empty")
+            del messages[idx:]
+            if idx == 0:
+                self.agent.session.title = ""
+            self.agent.session.save()
+        self.start_turn(new_text)
+
+    def rename_session(self, session_id: str, title: str) -> str:
+        title = Session.rename(self.config, session_id, title)
+        if session_id == self.agent.session.id:
+            self.agent.session.title = title
+        return title
+
+    def delete_session(self, session_id: str) -> bool:
+        """Delete a saved chat. Returns True if it was the open one (a new chat replaces it)."""
+        Session.file_for(self.config, session_id)
+        active = session_id == self.agent.session.id
+        if active:
+            with self._lock:
+                if self.running:
+                    raise Busy()
+        Session.delete(self.config, session_id)
+        self._session_cache.pop(session_id, None)
+        if active:
+            self.new_session()
+        return active
+
+    def export(self, session_id: str | None = None) -> dict:
+        if not session_id or session_id == self.agent.session.id:
+            s = self.agent.session
+            title, messages, model = s.title, s.messages, self.config.active_model
+        else:
+            s = Session.load(self.config, Session.file_for(self.config, session_id).stem)
+            title, messages, model = s.title, s.messages, ""
+        title = title or "Chat"
+        return {"filename": export_filename(title), "markdown": export_markdown(title, messages, model=model)}
+
+    def models(self) -> dict:
+        try:
+            ollama = {"available": True, "models": list_models(self.config.ollama_host, timeout=1.5), "error": None}
+        except OllamaError as e:
+            ollama = {"available": False, "models": [], "error": str(e)}
+        ollama["host"] = normalize_host(self.config.ollama_host)
+        return {"provider": self.config.provider, "model": self.config.active_model,
+                "ollama": ollama, "claude": CLAUDE_MODELS}
+
     def update_settings(self, updates: dict) -> None:
         allowed = {}
+        if "effort" in updates:
+            if updates["effort"] not in EFFORTS:
+                raise ValueError(f"effort must be one of {', '.join(EFFORTS)}")
+            allowed["effort"] = updates["effort"]
+        if "web_tools" in updates:
+            if not isinstance(updates["web_tools"], bool):
+                raise ValueError("web_tools must be true or false")
+            allowed["web_tools"] = updates["web_tools"]
+        if "ollama_num_ctx" in updates:
+            ctx = updates["ollama_num_ctx"]
+            if isinstance(ctx, bool) or not isinstance(ctx, int) or not 2048 <= ctx <= 262144:
+                raise ValueError("ollama_num_ctx must be a whole number from 2048 to 262144")
+            allowed["ollama_num_ctx"] = ctx
+        if "ollama_host" in updates:
+            host = str(updates["ollama_host"] or "").strip()
+            if not host or any(c.isspace() for c in host) or (
+                "://" in host and not host.startswith(("http://", "https://"))
+            ):
+                raise ValueError("ollama_host must look like http://localhost:11434")
+            allowed["ollama_host"] = normalize_host(host)
         if updates.get("approvals") in ("ask", "auto"):
             allowed["approvals"] = updates["approvals"]
         if isinstance(updates.get("show_thinking"), bool):
@@ -231,18 +337,28 @@ class App:
         if restart and self.running:
             raise Busy()
         self.config.save_overrides(allowed)
+        backend = getattr(self.agent, "backend", None)
+        if "ollama_host" in allowed and backend is not None and hasattr(backend, "host"):
+            backend.host = allowed["ollama_host"]
         if restart:
             self.new_session()
 
     # -- state ------------------------------------------------------------------
 
-    def sessions(self, limit: int = 30) -> list[dict]:
+    def sessions(self, limit: int = 300) -> list[dict]:
         out = []
         for sid in Session.list_ids(self.config)[:limit]:
             path = self.config.sessions_dir / f"{sid}.json"
             try:
-                title = json.loads(path.read_text(encoding="utf-8")).get("title") or "Untitled"
-                out.append({"id": sid, "title": title, "updated": path.stat().st_mtime})
+                mtime = path.stat().st_mtime
+                cached = self._session_cache.get(sid)
+                if cached is None or cached[0] != mtime:
+                    data = json.loads(path.read_text(encoding="utf-8"))
+                    first = next((m.get("content") for m in data.get("messages", [])
+                                  if m.get("role") == "user" and isinstance(m.get("content"), str)), "")
+                    cached = (mtime, data.get("title") or "Untitled", " ".join(str(first).split())[:160])
+                    self._session_cache[sid] = cached
+                out.append({"id": sid, "title": cached[1], "snippet": cached[2], "updated": mtime})
             except (OSError, ValueError):
                 continue
         return out
@@ -259,10 +375,17 @@ class App:
                 "ollama_model": cfg.ollama_model,
                 "approvals": cfg.approvals,
                 "show_thinking": cfg.show_thinking,
+                "effort": cfg.effort,
+                "web_tools": cfg.web_tools,
+                "ollama_host": cfg.ollama_host,
+                "ollama_num_ctx": cfg.ollama_num_ctx,
             },
             "cwd": str(agent.cwd),
+            "cwd_display": display_path(agent.cwd),
+            "home": str(Path.home()),
+            "usage": dict(agent.usage),
             "session": {"id": agent.session.id, "title": agent.session.title},
-            "items": display_items(agent.session.messages),
+            "items": display_items(agent.session.messages, agent.session.tool_times),
             "running": self.running,
             "approvals": self.ui.pending_list(),
             "sessions": self.sessions(),
@@ -271,6 +394,56 @@ class App:
             },
             "skills": [{"name": s.name, "description": s.description} for s in agent.skills.list()],
         }
+
+
+def display_path(path: Path | str) -> str:
+    """A folder as people read it: the home folder shortened to ~."""
+    p, home = str(path), str(Path.home())
+    if p == home:
+        return "~"
+    if p.startswith(home.rstrip(os.sep) + os.sep):
+        return "~" + os.sep + p[len(home.rstrip(os.sep)) + 1 :]
+    return p
+
+
+def list_dirs(path: str | None, default: Path, show_hidden: bool = False) -> dict:
+    """The sub-folders of a folder, for the folder picker. Only names, never file contents."""
+    folder = Path(os.path.expanduser(path)) if path else default
+    folder = folder.resolve()
+    if not folder.is_dir():
+        raise FileNotFoundError(f"Not a folder: {folder}")
+    dirs = []
+    try:
+        with os.scandir(folder) as it:
+            for entry in it:
+                if not show_hidden and entry.name.startswith("."):
+                    continue
+                try:
+                    if entry.is_dir():
+                        dirs.append(entry.name)
+                except OSError:
+                    continue
+    except PermissionError as e:
+        raise PermissionError(f"{BRAND_SAFE_NAME} isn't allowed to open {folder}") from e
+    dirs.sort(key=str.lower)
+    truncated = len(dirs) > MAX_DIR_ENTRIES
+    roots = (
+        [f"{d}:\\" for d in string.ascii_uppercase if os.path.isdir(f"{d}:\\")]
+        if sys.platform == "win32" else ["/"]
+    )
+    parent = folder.parent if folder.parent != folder else None
+    return {
+        "path": str(folder),
+        "display": display_path(folder),
+        "parent": str(parent) if parent else None,
+        "home": str(Path.home()),
+        "roots": roots,
+        "dirs": [{"name": n, "path": str(folder / n)} for n in dirs[:MAX_DIR_ENTRIES]],
+        "truncated": truncated,
+    }
+
+
+BRAND_SAFE_NAME = "aqua"
 
 
 def make_handler(app: App, token: str, port: int):
@@ -337,6 +510,26 @@ def make_handler(app: App, token: str, port: int):
                     return self._json({"ok": True, "version": __version__})
                 if url.path == "/api/events":
                     return self._events()
+                if url.path == "/api/models":
+                    return self._json(app.models())
+                if url.path == "/api/fs/list":
+                    try:
+                        return self._json(list_dirs(
+                            (query.get("path") or [""])[0] or None,
+                            app.agent.cwd,
+                            show_hidden=(query.get("hidden") or [""])[0] == "1",
+                        ))
+                    except FileNotFoundError as e:
+                        return self._error(404, str(e))
+                    except PermissionError as e:
+                        return self._error(403, str(e))
+                    except OSError as e:
+                        return self._error(400, f"Can't open that folder: {e}")
+                if url.path == "/api/session/export":
+                    try:
+                        return self._json(app.export((query.get("id") or [""])[0] or None))
+                    except ValueError as e:
+                        return self._error(404, str(e))
                 if url.path == "/api/team":
                     return self._json({"helpers": team.status(app.config), "can_open_windows": team.IS_WINDOWS})
                 if url.path == "/api/skill":
@@ -429,6 +622,42 @@ def make_handler(app: App, token: str, port: int):
                     return self._json({"ok": False, "error": str(e)})
                 except OSError as e:
                     return self._json({"ok": False, "error": f"Couldn't open a window: {e}"})
+            if path == "/api/session/rename":
+                try:
+                    title = app.rename_session(str(body.get("id") or ""), str(body.get("title") or ""))
+                except ValueError as e:
+                    return self._error(404 if "no such session" in str(e) else 400, str(e))
+                return self._json({"ok": True, "title": title})
+            if path == "/api/session/delete":
+                try:
+                    was_active = app.delete_session(str(body.get("id") or ""))
+                except ValueError as e:
+                    return self._error(404, str(e))
+                return self._json({"ok": True, "was_active": was_active})
+            if path == "/api/cwd":
+                folder = app.set_cwd(str(body.get("path") or ""))
+                return self._json({"ok": True, "cwd": str(folder), "cwd_display": display_path(folder)})
+            if path == "/api/retry":
+                text = body.get("text")
+                app.retry(None if text is None else str(text))
+                return self._json({"ok": True})
+            if path == "/api/memory/edit":
+                target = body.get("target")
+                if target not in ("user", "memory"):
+                    return self._error(400, "target must be user or memory")
+                message = app.agent.memory.update_entry(target, str(body.get("old") or ""), str(body.get("new") or ""))
+                return self._json({"ok": True, "message": message})
+            if path == "/api/skill/save":
+                name = str(body.get("name") or "").strip()
+                original = str(body.get("original") or "").strip()
+                skills = app.agent.skills
+                exists = skills.get(name) is not None  # also validates the name
+                if exists and name != original:
+                    return self._error(409, f"A skill called {name} already exists")
+                _, created = skills.save(name, str(body.get("description") or ""), str(body.get("body") or ""))
+                if original and original != name and skills.get(original) is not None:
+                    skills.delete(original)
+                return self._json({"ok": True, "name": name, "created": created})
             if path == "/api/skill/delete":
                 app.agent.skills.delete(str(body.get("name") or ""))
                 return self._json({"ok": True})
@@ -546,7 +775,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        app = App(config, Path.home())
+        start = Path(config.ui_cwd).expanduser() if config.ui_cwd else Path.home()
+        app = App(config, start if start.is_dir() else Path.home())
     except Exception as e:  # noqa: BLE001 - e.g. a broken config
         return _fail(f"Couldn't start aqua: {e}")
     try:

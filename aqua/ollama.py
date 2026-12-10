@@ -266,3 +266,31 @@ class OllamaBackend:
         else:
             stop = "end_turn"
         return Response(content=content, stop_reason=stop, usage=usage)
+
+
+def list_models(host: str, timeout: float = 2.0) -> list[dict]:
+    """The models installed in Ollama (GET /api/tags), newest first.
+
+    Raises OllamaError if Ollama can't be reached."""
+    base = normalize_host(host)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(base + "/api/tags", timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8", "replace"))
+    except (urllib.error.URLError, ConnectionError, TimeoutError, OSError, ValueError) as e:
+        raise OllamaError(f"Can't reach Ollama at {base}.") from e
+    models = []
+    for m in data.get("models") or []:
+        details = m.get("details") or {}
+        models.append(
+            {
+                "name": m.get("name") or m.get("model") or "",
+                "size": m.get("size") or 0,
+                "parameter_size": details.get("parameter_size") or "",
+                "quantization": details.get("quantization_level") or "",
+                "family": details.get("family") or "",
+                "modified_at": m.get("modified_at") or "",
+            }
+        )
+    models.sort(key=lambda m: m["modified_at"], reverse=True)
+    return [m for m in models if m["name"]]

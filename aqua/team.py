@@ -464,6 +464,8 @@ def prompt_section(config: Config) -> str:
         "- For anything important, have a second helper review the first one's work (mode look), "
         "then send fixes back.\n"
         "- Use mode look for questions and reviews, mode work only when files must change.\n"
+        "- If the user writes @claude, @chatgpt, @antigravity or @gemini, give that part of the job "
+        "to that helper.\n"
         "- When they're done, check the result yourself (read the files, run it) and tell the user "
         "plainly what each helper did."
     )

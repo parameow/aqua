@@ -58,6 +58,8 @@ class Config:
     # {"claude": {"args": ["--model", "sonnet"]}, "chatgpt": {"command": "C:/tools/codex.exe"}}
     team_timeout: int = 1800
     team: dict = field(default_factory=dict)
+    # The folder the app window last worked in (empty: your home folder).
+    ui_cwd: str = ""
 
     @property
     def home(self) -> Path:

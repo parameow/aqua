@@ -47,13 +47,39 @@ Double-click the **aqua** shortcut, or run `aqua ui`. The app opens in your web 
 entirely on your computer (at `http://127.0.0.1:8642`; nothing is put on the internet). A small
 minimized window keeps it running: close that window to quit.
 
-- Chat, with each command and file change shown as a card you can open.
-- When aqua wants to run a command or change a file, it asks first: **Allow**, **Allow everything
-  this session**, or **Don't allow**. The **Ask before acting** switch at the top turns this off.
-- **Memory** shows what aqua remembers about you and your computer; add or remove entries there.
-- **Skills** lists the routines aqua has written for itself. **Settings** switches between Ollama and
-  Claude and picks the model.
-- Light and dark themes follow your system, and it works on narrow windows and phones.
+- **Chat** with replies in full Markdown: tables, checklists, quotes and code with syntax colours
+  and a Copy button. Hover a message to copy it; **Retry** or **Edit** your latest message to run it again.
+- **See the work.** Each command and file change is a card with its status and how long it took. File
+  edits show exactly what changed (green lines added, red lines removed). Three or more finished
+  steps fold into one line, like *5 steps · Read 2 files, Searched, Edited a file*.
+- **Team cards** show which helper is working, whether it may change files, which folder it's in, a
+  live timer, and its answer.
+- **Approvals.** Before aqua runs a command or changes a file it asks: **Allow** (`Y`), **Always
+  allow** (`A`) or **Don't allow** (`N`). The shield under the message box shows whether it asks
+  first; click it to switch.
+- **Under the message box:** attach text files (or drag them in), pick the **working folder**, and
+  switch **model** (your Ollama models are listed with their size).
+- **Chats** are grouped by day and searchable. Rename, export to Markdown or delete them from the `⋯`
+  menu, or click the title at the top to rename.
+- **Memory** is searchable and every entry can be edited. **Skills** can be written and edited by
+  hand, with a live preview. **Team** shows who's ready and how to set up the rest.
+- **Settings:** light, dark or system theme, Ollama or Claude, effort, web tools, the Ollama address
+  and context size, and an optional notification when a long reply finishes in the background.
+- Works on narrow windows and phones, hides the sidebar with `Ctrl+B`, and reconnects by itself if
+  aqua restarts.
+
+**Keyboard shortcuts**
+
+| Keys | Does |
+|---|---|
+| `Ctrl+K` (`⌘K` on a Mac) | Commands and chat search |
+| `Alt+N` or `Ctrl+Shift+O` | New chat |
+| `Ctrl+B` | Show or hide the sidebar |
+| `↑` / `↓` in an empty message box | Messages you sent before |
+| `/` | Quick actions: `/new`, `/team`, `/memory`, `/skills`, `/export`, `/folder`, `/model`… |
+| `@` | Hand part of the job to a helper: `@claude`, `@chatgpt`, `@antigravity`, `@gemini` |
+| `Y` / `A` / `N` | Answer a request to run a command or change a file |
+| `?` | All shortcuts |
 
 ### Make it your own
 
@@ -62,7 +88,7 @@ these files in `~/.aqua/brand/` (on Windows, `%USERPROFILE%\.aqua\brand\`) and r
 
 | File | What it changes |
 |---|---|
-| `brand.css` | Colours and fonts. Override the variables in [`aqua/web/static/brand.css`](aqua/web/static/brand.css), e.g. `:root { --brand: #7c5cff; --brand-ink: #fff; }` |
+| `brand.css` | Colours and fonts. Set only the variables you want from [`aqua/web/static/brand.css`](aqua/web/static/brand.css), e.g. `:root { --brand: #7c5cff; --brand-ink: #fff; }`. Tints, shadows and hover colours are mixed from them, and anything you leave out keeps aqua's default in both light and dark |
 | `brand.js` | Name, tagline, input placeholder and the four starter suggestions (`window.BRAND = {...}`) |
 | `logo.svg` | The logo in the sidebar and next to replies |
 | `favicon.png` | The browser tab icon |
