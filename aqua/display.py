@@ -29,6 +29,11 @@ def _summary(name: str, args: dict) -> str:
         return args.get("url", "")
     if name == "memory":
         return f"{args.get('action')} {args.get('target')}: {args.get('content') or args.get('old_text') or ''}"
+    if name == "delegate":
+        from .team import HELPERS
+
+        helper = HELPERS.get(args.get("helper", ""))
+        return f"{helper.name if helper else args.get('helper', '')}: {args.get('task', '')}"
     if name in ("skill_view", "skill_manage"):
         return f"{args.get('action', 'view')} {args.get('name', '')}".strip()
     return ", ".join(f"{k}={v!r}" for k, v in args.items())

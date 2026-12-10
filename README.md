@@ -72,6 +72,43 @@ Start by copying the matching file from `aqua/web/static/` and editing it.
 The app only accepts connections from your own computer and needs a secret token (kept in
 `~/.aqua/ui-token`) that the shortcut passes along, so other websites you visit can't talk to it.
 
+## The team: aqua leads other AI agents
+
+![aqua leading Claude and ChatGPT](docs/team.png)
+
+aqua can hand work to the big AI agents you already use, and coordinate them. A small local
+model (like Qwen through Ollama) is enough to lead: it plans, splits the job up, sends each part to
+the right helper, passes results between them and checks the outcome. Try *"Build me a budget
+tracker in Projects/budget. Have Claude build it and ChatGPT check it for bugs."*
+
+| Helper | What aqua runs | Account you need |
+|---|---|---|
+| **Claude** (Anthropic) | [Claude Code](https://code.claude.com), `claude -p` | Claude Pro or Max |
+| **ChatGPT** (OpenAI) | [Codex CLI](https://github.com/openai/codex), `codex exec` | ChatGPT Plus or higher |
+| **Antigravity** (Google) | [Antigravity CLI](https://github.com/google-antigravity/antigravity-cli), `agy -p` | Google account |
+| **Gemini** (Google) | [Gemini CLI](https://github.com/google-gemini/gemini-cli), `gemini` | Google account (free) |
+
+Each helper is the company's own official command-line tool, signed in with your own account, and
+runs on your computer. To add one, open **Team** in the app and click **Install**, then **Sign in**
+(on Windows these open a window that does it for you), then **Test**. In the terminal, `aqua team`
+shows what's installed and how to add the rest; `aqua team test claude` checks one.
+
+How it works:
+- aqua gives a helper a job with the `delegate` tool in one of two modes. **look** only reads and
+  answers (questions, research, reviews). **work** may change files and run commands in one folder.
+- aqua asks you before any helper works in **work** mode. Read-only jobs run without asking,
+  because the helpers enforce read-only themselves (Claude Code's plan mode, Codex's read-only
+  sandbox, Gemini's plan mode). Antigravity's CLI has no enforced read-only mode, so aqua asks
+  before every Antigravity job.
+- A job stops after 30 minutes (`team_timeout`, in seconds) or when you press **Stop**.
+- Antigravity is marked experimental: its non-interactive mode has known bugs where it hangs or
+  prints nothing when another program runs it
+  ([#76](https://github.com/google-antigravity/antigravity-cli/issues/76),
+  [#318](https://github.com/google-antigravity/antigravity-cli/issues/318)), so aqua also asks it
+  to write its answer to a file. If it misbehaves, use Gemini for Google's models instead.
+- Helpers start fresh each time and can't see your chat with aqua, so aqua writes them complete
+  instructions.
+
 ## Use in the terminal
 
 ```bash
@@ -94,12 +131,13 @@ prompt to stop asking for the rest of the session.
 
 | Tool | What it's for |
 |---|---|
-| `run_shell` | Run bash commands (non-interactive, with a timeout) |
+| `run_shell` | Run commands (bash, or PowerShell on Windows; non-interactive, with a timeout) |
 | `read_file`, `write_file`, `edit_file` | Read and change files |
 | `list_files`, `search_files` | Find files and search their contents |
 | `web_search`, `web_fetch` | Search the web and read pages (run by Anthropic) |
 | `memory` | Save, update and delete long-term memories |
 | `skill_view`, `skill_manage` | Load, create, update and delete skills |
+| `delegate` | Hand a job to Claude, ChatGPT, Antigravity or Gemini (see [The team](#the-team-aqua-leads-other-ai-agents)) |
 
 ## How it learns
 
@@ -153,9 +191,17 @@ Optional settings go in `~/.aqua/config.json` (move the whole folder with `AQUA_
   "approvals": "ask",
   "show_thinking": false,
   "web_tools": true,
-  "shell_timeout": 120
+  "shell_timeout": 120,
+  "team_timeout": 1800,
+  "team": {
+    "claude": {"args": ["--model", "sonnet"]},
+    "chatgpt": {"command": "C:/tools/codex.exe"}
+  }
 }
 ```
+
+`team` sets per-helper options: `args` are extra flags passed to that helper's tool (for example
+to pick its model), and `command` points at the tool if it isn't on your PATH.
 
 `AQUA_PROVIDER` and `AQUA_MODEL` override the provider and model; `OLLAMA_HOST` points aqua at an
 Ollama server on another address. Other fields are in `aqua/config.py`.
@@ -186,4 +232,5 @@ The tests use a scripted fake client, so they need no API key.
 - Messaging gateway: talk to aqua from Telegram or Discord
 - Scheduled tasks: jobs aqua runs on its own (daily summaries, checks)
 - Search across past sessions
-- Subagents for parallel work
+- Run several helpers at the same time on independent parts of a job
+- Let helpers continue an earlier job instead of starting fresh

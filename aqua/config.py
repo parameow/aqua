@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 DEFAULT_MODEL = "claude-opus-5-5"
@@ -53,6 +53,11 @@ class Config:
     # Context window to ask Ollama for. Bigger remembers more of the conversation
     # but needs more memory (RAM or graphics card).
     ollama_num_ctx: int = 16384
+    # Helper agents (Claude Code, Codex, Antigravity, Gemini CLI): the longest one
+    # job may take, in seconds, and optional per-helper settings, e.g.
+    # {"claude": {"args": ["--model", "sonnet"]}, "chatgpt": {"command": "C:/tools/codex.exe"}}
+    team_timeout: int = 1800
+    team: dict = field(default_factory=dict)
 
     @property
     def home(self) -> Path:

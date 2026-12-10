@@ -28,6 +28,7 @@
     x: '<path d="M6 6l12 12M18 6 6 18"/>',
     shield: '<path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6z"/><path d="M12 8v5M12 16.5v.01"/>',
     back: '<path d="M15 6l-6 6 6 6"/>',
+    team: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.5 14.3c2.6-.4 4.4 1.2 5 4.2"/>',
   };
   const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[name] || P.terminal}</svg>`;
   const TOOLS = {
@@ -42,8 +43,9 @@
     skill_manage: ["book", "Skill"],
     web_search: ["globe", "Searched the web for"],
     web_fetch: ["globe", "Read"],
+    delegate: ["team", "Asked"],
   };
-  const RUNNING_VERB = { run_shell: "Running", read_file: "Reading", write_file: "Writing", edit_file: "Editing", list_files: "Listing", search_files: "Searching for" };
+  const RUNNING_VERB = { run_shell: "Running", read_file: "Reading", write_file: "Writing", edit_file: "Editing", list_files: "Listing", search_files: "Searching for", delegate: "Asking" };
 
   // ---- tiny markdown renderer (input is escaped first) ----
   function inline(s) {
@@ -443,6 +445,29 @@
       <form class="add-row" data-remember="${esc(target)}"><input class="field" name="text" placeholder="Add something to remember" aria-label="Add to ${esc(title)}"><button class="btn" type="submit">Add</button></form></section>`;
   }
 
+  function helperCard(h, canOpen) {
+    const pill = h.installed ? '<span class="pill ok">Installed</span>' : '<span class="pill">Not installed</span>';
+    const exp = h.experimental ? '<span class="pill warn">Experimental</span>' : "";
+    let actions;
+    if (!h.installed) {
+      actions = canOpen
+        ? `<button class="btn primary" type="button" data-team-install="${esc(h.key)}">Install</button>`
+        : `<p class="fine">Install it with: <code>${esc(h.install)}</code></p>`;
+    } else {
+      actions = (canOpen
+        ? `<button class="btn" type="button" data-team-login="${esc(h.key)}">Sign in</button>`
+        : `<p class="fine">Sign in by running <code>${esc(h.login)}</code> once.</p>`)
+        + `<button class="btn" type="button" data-team-test="${esc(h.key)}">Test</button>`;
+    }
+    return `<section class="helper" data-key="${esc(h.key)}">
+      <div class="helper-head"><strong>${esc(h.name)}</strong>${pill}${exp}</div>
+      <p class="maker">${esc(h.product)} by ${esc(h.maker)}</p>
+      <p class="sub">Good at ${esc(h.good_at)}.</p>
+      <p class="fine">Needs ${esc(h.account)}.</p>
+      <div class="actions">${actions}</div>
+      <p class="fine test-result" aria-live="polite"></p></section>`;
+  }
+
   async function renderPanel() {
     const body = $("panelBody");
     if (panel === "memory") {
@@ -465,6 +490,17 @@
       body.innerHTML = `<p class="sub">Step-by-step procedures ${esc(BRAND.name)} wrote for itself after working out how to do something. It uses them when a similar task comes up.</p>`
         + (S.skills.length ? S.skills.map((s) => `<button class="skill" type="button" data-skill="${esc(s.name)}"><strong>${esc(s.name)}</strong><span>${esc(s.description)}</span></button>`).join("")
           : `<p class="empty">No skills yet. They appear as ${esc(BRAND.name)} learns how to do things for you.</p>`);
+    } else if (panel === "team") {
+      $("panelTitle").textContent = "Team";
+      body.innerHTML = '<p class="empty">Checking what\'s installed…</p>';
+      let t;
+      try { t = await api("/api/team"); } catch (e) { body.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+      if (panel !== "team") return;
+      const ready = t.helpers.filter((h) => h.installed).length;
+      body.innerHTML = `<p class="sub">${esc(BRAND.name)} leads, and these AI agents do the heavy lifting. Ask for something big, like <em>"have Claude build it and ChatGPT review it"</em>, and ${esc(BRAND.name)} splits up the work, hands it out and checks the results. Each one runs on this computer with your own account at that company.</p>`
+        + t.helpers.map((h) => helperCard(h, t.can_open_windows)).join("")
+        + `<p class="fine">${ready ? `${ready} ready.` : "None installed yet."} ${esc(BRAND.name)} asks you before a helper changes any files. New helpers join from your next new chat.</p>`
+        + `<div class="actions"><button class="btn ghost" type="button" data-team-refresh>Check again</button></div>`;
     } else if (panel === "settings") {
       $("panelTitle").textContent = "Settings";
       const c = S.config;
@@ -505,6 +541,37 @@
       if (!confirm(`Delete the skill "${del.dataset.skillDelete}"?`)) return;
       try { await api("/api/skill/delete", { name: del.dataset.skillDelete }); skillOpen = null; await refresh(); }
       catch (err) { toast(err.message); }
+      return;
+    }
+    if (t.closest("[data-team-refresh]")) { renderPanel(); return; }
+    const inst = t.closest("[data-team-install]");
+    if (inst) {
+      try {
+        const r = await api("/api/team/install", { key: inst.dataset.teamInstall });
+        toast(r.ok ? "Installing in a new window. Come back and click Check again when it's done." : r.error);
+      } catch (err) { toast(err.message); }
+      return;
+    }
+    const login = t.closest("[data-team-login]");
+    if (login) {
+      try {
+        const r = await api("/api/team/login", { key: login.dataset.teamLogin });
+        toast(r.ok ? "A sign-in window opened. Follow it, then close it and click Test." : r.error);
+      } catch (err) { toast(err.message); }
+      return;
+    }
+    const test = t.closest("[data-team-test]");
+    if (test) {
+      const out = test.closest(".helper").querySelector(".test-result");
+      test.disabled = true;
+      out.className = "fine test-result";
+      out.textContent = "Testing… this can take up to a minute.";
+      try {
+        const r = await api("/api/team/test", { key: test.dataset.teamTest });
+        out.classList.add(r.ok ? "good" : "bad");
+        out.textContent = r.ok ? "Working. It answered." : r.error;
+      } catch (err) { out.classList.add("bad"); out.textContent = err.message; }
+      test.disabled = false;
       return;
     }
     const prov = t.closest("[data-provider]");

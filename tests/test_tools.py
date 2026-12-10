@@ -36,7 +36,7 @@ def test_tool_definitions_stream_inputs(memory, skills):
     assert all(d["eager_input_streaming"] is True for d in defs)
     assert [d["name"] for d in defs] == [
         "run_shell", "read_file", "write_file", "edit_file", "list_files", "search_files",
-        "memory", "skill_view", "skill_manage",
+        "memory", "skill_view", "skill_manage", "delegate",
     ]
 
 

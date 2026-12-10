@@ -265,12 +265,44 @@ def interactive(agent, config: Config, client, ui) -> None:
                 pass
 
 
+def team_main(args: list[str]) -> int:
+    """`aqua team`: which helper agents are installed. `aqua team test <name>`: try one."""
+    from . import team
+
+    config = Config.load()
+    if args[:1] == ["test"]:
+        key = args[1]
+        if key not in team.HELPERS:
+            print(red(f"No helper called {key}. Choose one of: {', '.join(team.HELPERS)}"))
+            return 1
+        print(dim(f"Asking {team.HELPERS[key].name} to reply..."))
+        try:
+            print(team.run(key, "Reply with just the word READY.", "look", str(Path.home()), config))
+            return 0
+        except team.HelperError as e:
+            print(red(str(e)))
+            return 1
+    print("aqua's team: AI agents aqua can hand work to.\n")
+    for h in team.status(config):
+        mark = cyan("installed") if h["installed"] else yellow("not installed")
+        exp = dim(" (experimental)") if h["experimental"] else ""
+        print(f"  {h['key']:<12} {h['name']} ({h['product']}, {h['maker']}): {mark}{exp}")
+        if h["installed"]:
+            print(dim(f"               sign in once with: {h['login']}    test: aqua team test {h['key']}"))
+        else:
+            print(dim(f"               needs {h['account']}. Install: {h['install']}"))
+    print(dim("\nOr add them from the Team panel in the app (aqua ui)."))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["ui"]:
         from .web.server import main as ui_main
 
         return ui_main(argv[1:])
+    if argv == ["team"] or (len(argv) == 3 and argv[:2] == ["team", "test"]):
+        return team_main(argv[1:])
     parser = argparse.ArgumentParser(prog="aqua", description="A personal AI agent for your terminal.")
     parser.add_argument("prompt", nargs="*", help="Run this one request and exit. `aqua ui` opens the app window.")
     parser.add_argument("-c", "--continue", dest="cont", action="store_true", help="Resume the latest session.")

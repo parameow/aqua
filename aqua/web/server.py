@@ -13,6 +13,7 @@ they can't drive the agent.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import queue
 import secrets
@@ -25,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .. import __version__
+from .. import __version__, team
 from ..config import Config
 from ..display import display_items, summarize_args
 from ..errors import friendly_error
@@ -85,6 +86,9 @@ class WebUI:
         self.stop = threading.Event()
         self.pending: dict[str, dict] = {}
         self._lock = threading.Lock()
+
+    def cancelled(self) -> bool:
+        return self.stop.is_set()
 
     def _check(self) -> None:
         if self.stop.is_set():
@@ -333,6 +337,8 @@ def make_handler(app: App, token: str, port: int):
                     return self._json({"ok": True, "version": __version__})
                 if url.path == "/api/events":
                     return self._events()
+                if url.path == "/api/team":
+                    return self._json({"helpers": team.status(app.config), "can_open_windows": team.IS_WINDOWS})
                 if url.path == "/api/skill":
                     name = (query.get("name") or [""])[0]
                     try:
@@ -405,6 +411,24 @@ def make_handler(app: App, token: str, port: int):
                 return self._json(
                     {"ok": True, "message": app.agent.memory.remove_entry(target, str(body.get("text") or ""))}
                 )
+            if path in ("/api/team/install", "/api/team/login", "/api/team/test"):
+                key = str(body.get("key") or "")
+                if key not in team.HELPERS:
+                    return self._error(404, "no such helper")
+                try:
+                    if path == "/api/team/install":
+                        team.open_install(key)
+                        return self._json({"ok": True})
+                    if path == "/api/team/login":
+                        team.open_login(key, app.config)
+                        return self._json({"ok": True})
+                    quick = dataclasses.replace(app.config, team_timeout=180)
+                    answer = team.run(key, "Reply with just the word READY.", "look", str(Path.home()), quick)
+                    return self._json({"ok": True, "answer": answer})
+                except team.HelperError as e:
+                    return self._json({"ok": False, "error": str(e)})
+                except OSError as e:
+                    return self._json({"ok": False, "error": f"Couldn't open a window: {e}"})
             if path == "/api/skill/delete":
                 app.agent.skills.delete(str(body.get("name") or ""))
                 return self._json({"ok": True})

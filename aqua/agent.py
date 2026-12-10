@@ -8,6 +8,7 @@ from typing import Any, Protocol
 
 from .config import Config
 from .memory import MemoryStore
+from . import team
 from .prompt import build_system_prompt
 from .session import Session, dump_block
 from .skills import SkillStore
@@ -63,8 +64,15 @@ class Agent:
         self.session = session or Session(config)
         if not self.session.system:
             web = config.web_tools and config.provider != "ollama"
-            self.session.system = build_system_prompt(self.memory, self.skills, self.cwd, web=web)
-        self.ctx = ToolContext(config=config, cwd=self.cwd, approve=self._approve)
+            self.session.system = build_system_prompt(
+                self.memory, self.skills, self.cwd, web=web, team_section=team.prompt_section(config)
+            )
+        self.ctx = ToolContext(
+            config=config,
+            cwd=self.cwd,
+            approve=self._approve,
+            cancelled=getattr(ui, "cancelled", lambda: False),
+        )
         self.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
 
     # -- approvals ------------------------------------------------------------

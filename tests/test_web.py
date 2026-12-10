@@ -207,3 +207,15 @@ def test_summarize_args():
     assert summarize_args("read_file", {"path": "a/b.txt"}) == "a/b.txt"
     assert len(summarize_args("run_shell", {"command": "x" * 500})) == 160
     assert summarize_args("run_shell", {"command": "cd a\n  ls"}) == "cd a ls"
+
+
+def test_team_endpoints(web):
+    client, _, _ = web
+    status, data = client.json("GET", "/api/team")
+    assert status == 200
+    assert [h["key"] for h in data["helpers"]] == ["claude", "chatgpt", "antigravity", "gemini"]
+    assert all({"installed", "install", "login", "account"} <= set(h) for h in data["helpers"])
+    assert client.json("POST", "/api/team/test", {"key": "nobody"})[0] == 404
+    if not data["can_open_windows"]:
+        status, r = client.json("POST", "/api/team/install", {"key": "claude"})
+        assert status == 200 and r["ok"] is False and "Windows" in r["error"]

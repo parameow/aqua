@@ -3,6 +3,7 @@ from __future__ import annotations
 from ..memory import MemoryStore
 from ..skills import SkillStore
 from .base import Tool, ToolContext, ToolError, ToolRegistry, validate_input
+from .delegate import delegate_tool
 from .files import FILE_TOOLS
 from .learning import memory_tool, skill_manage_tool, skill_view_tool
 from .shell import shell_tool
@@ -21,6 +22,7 @@ def build_registry(memory: MemoryStore, skills: SkillStore) -> ToolRegistry:
             memory_tool(memory),
             skill_view_tool(skills),
             skill_manage_tool(skills),
+            delegate_tool,
         ]
     )
 

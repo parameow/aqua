@@ -185,6 +185,19 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .skill strong { font-family: var(--font-mono); font-size: 14px; font-weight: 500; color: var(--brand-text); }
 .skill span { font-size: 14px; color: var(--muted); }
 .back { border: 0; background: none; color: var(--brand-text); padding: 0; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; }
+.helper { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: grid; gap: 6px; }
+.helper .sub, .helper .fine { margin: 0; }
+.helper-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.helper-head strong { font: 600 17px/1.2 var(--font-display); margin-right: auto; }
+.helper .maker { color: var(--muted); font-size: 13.5px; margin: -4px 0 0; }
+.helper .actions .fine { flex-basis: 100%; }
+.pill { font-size: 12.5px; font-weight: 500; border-radius: 99px; padding: 2px 9px; background: var(--surface); color: var(--muted); white-space: nowrap; }
+.pill.ok { background: rgba(18, 179, 196, .14); color: var(--brand-text); }
+.pill.warn { background: rgba(255, 107, 87, .12); color: var(--accent-text); }
+.helper .actions { margin-top: 4px; }
+.test-result:empty { display: none; }
+.test-result.good { color: var(--brand-text); }
+.test-result.bad { color: var(--accent-text); white-space: pre-wrap; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--surface); padding: 4px; border-radius: 12px; }
 .seg button { border: 0; background: none; border-radius: 9px; padding: 9px 10px; text-align: left; display: grid; gap: 1px; }
 .seg button strong { font-weight: 600; font-size: 15px; }

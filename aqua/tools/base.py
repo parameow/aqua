@@ -19,6 +19,8 @@ class ToolContext:
     cwd: Any  # pathlib.Path; the directory aqua was started in
     # Called with a human-readable description; returns True to allow the action.
     approve: Callable[[str], bool] = lambda _desc: True
+    # Returns True once the user has asked to stop (long-running tools poll it).
+    cancelled: Callable[[], bool] = lambda: False
 
 
 @dataclass
