@@ -1,9 +1,11 @@
-"""Settings and on-disk layout for aqua.
+"""Settings and on-disk layout for Skein.
 
-Everything aqua keeps between runs lives under one home directory
-(``~/.aqua`` by default, override with ``AQUA_HOME``):
+Everything Skein keeps between runs lives under one home directory
+(``~/.skein`` by default, override with ``SKEIN_HOME``). Skein used to be called
+aqua: a ``~/.aqua`` folder from back then is moved to ``~/.skein`` the first time it runs,
+and the old ``AQUA_*`` environment variables still work.
 
-    ~/.aqua/
+    ~/.skein/
         config.json      optional overrides for the fields of Config
         memories/
             MEMORY.md    the agent's own notes (environment, projects, lessons)
@@ -23,8 +25,22 @@ DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_OLLAMA_MODEL = "qwen3:8b"
 
 
-def aqua_home() -> Path:
-    return Path(os.environ.get("AQUA_HOME", Path.home() / ".aqua")).expanduser()
+def env(name: str) -> str | None:
+    """SKEIN_<name>, or AQUA_<name> from before the rename."""
+    return os.environ.get(f"SKEIN_{name}") or os.environ.get(f"AQUA_{name}")
+
+
+def skein_home() -> Path:
+    if custom := env("HOME"):
+        return Path(custom).expanduser()
+    home = Path.home() / ".skein"
+    old = Path.home() / ".aqua"
+    if not home.exists() and old.is_dir():
+        try:
+            old.rename(home)  # bring over memory, skills and chats from when it was called aqua
+        except OSError:
+            return old  # in use (another copy is running): keep using it for now
+    return home
 
 
 @dataclass
@@ -33,7 +49,7 @@ class Config:
     provider: str = "anthropic"
     model: str = DEFAULT_MODEL
     # low | medium | high | xhigh | max. Opus 5.5 defaults to medium on the API;
-    # agentic work benefits from more, so aqua sets high explicitly.
+    # agentic work benefits from more, so Skein sets high explicitly.
     effort: str = "high"
     max_tokens: int = 64000
     # "ask": confirm shell commands and file writes. "auto": run everything.
@@ -63,7 +79,7 @@ class Config:
 
     @property
     def home(self) -> Path:
-        return aqua_home()
+        return skein_home()
 
     @property
     def memories_dir(self) -> Path:
@@ -84,16 +100,16 @@ class Config:
     @classmethod
     def load(cls) -> "Config":
         cfg = cls()
-        path = aqua_home() / "config.json"
+        path = skein_home() / "config.json"
         if path.exists():
             data = json.loads(path.read_text(encoding="utf-8-sig"))
             known = {f.name for f in fields(cls)}
             for key, value in data.items():
                 if key in known:
                     setattr(cfg, key, value)
-        if provider := os.environ.get("AQUA_PROVIDER"):
+        if provider := env("PROVIDER"):
             cfg.provider = provider
-        if model := os.environ.get("AQUA_MODEL"):
+        if model := env("MODEL"):
             cfg.set_model(model)
         if host := os.environ.get("OLLAMA_HOST"):
             cfg.ollama_host = host if "://" in host else f"http://{host}"

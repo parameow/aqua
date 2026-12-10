@@ -1,4 +1,4 @@
-"""The delegate tool: hand a job to another AI agent (see aqua/team.py)."""
+"""The delegate tool: hand a job to another AI agent (see skein/team.py)."""
 
 from __future__ import annotations
 

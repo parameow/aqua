@@ -6,8 +6,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from aqua.agent import Agent
-from aqua.ollama import (
+from skein.agent import Agent
+from skein.ollama import (
     OllamaBackend,
     OllamaError,
     normalize_host,

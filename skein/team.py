@@ -1,4 +1,4 @@
-"""aqua's team: other AI agents installed on this computer that aqua can hand work to.
+"""Skein's team: other AI agents installed on this computer that Skein can hand work to.
 
 Each helper is driven through its official command-line tool in non-interactive
 mode, signed in with the user's own account:
@@ -8,7 +8,7 @@ mode, signed in with the user's own account:
     Antigravity  Antigravity CLI  `agy -p`           (Google, experimental here)
     Gemini       Gemini CLI       `gemini`           (Google)
 
-aqua (often a small local model) acts as the lead: it splits a job up, sends each
+Skein (often a small local model) acts as the lead: it splits a job up, sends each
 part to the helper best suited to it, and checks and combines the results.
 """
 
@@ -49,7 +49,7 @@ class HelperError(Exception):
 class Helper:
     key: str
     name: str  # what people call it
-    product: str  # the tool aqua drives
+    product: str  # the tool Skein drives
     maker: str
     binaries: tuple[str, ...]
     good_at: str
@@ -370,7 +370,7 @@ def run(
     if exe is None:
         raise HelperError(
             f"{helper.name} ({helper.product}) isn't installed on this computer. Tell the user they "
-            f"can add it from the Team panel in the aqua app (it needs {helper.account}), or do the "
+            f"can add it from the Team panel in the Skein app (it needs {helper.account}), or do the "
             "work another way."
         )
     if not os.path.isdir(workdir):
@@ -379,7 +379,7 @@ def run(
         task = f"{task}\n\n{LOOK_RULE}"
 
     timeout = max(1, int(config.team_timeout))
-    with tempfile.TemporaryDirectory(prefix="aqua-team-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="skein-team-") as tmp:
         tmpdir = Path(tmp)
         answer_file = tmpdir / "answer.md"
         extra = (config.team.get(helper.key) or {}).get("args") or []
@@ -458,7 +458,7 @@ def run(
         if any(w in lowered for w in ("log in", "login", "sign in", "authenticat", "credential", "api key")):
             hint = (
                 f"\nIt looks like {helper.name} isn't signed in. Tell the user to click Sign in next "
-                f"to {helper.name} in aqua's Team panel."
+                f"to {helper.name} in Skein's Team panel."
             )
         raise HelperError(f"{helper.name} couldn't do it ({_duration(elapsed)}):\n{detail}{hint}")
     return f"{helper.name} finished in {_duration(elapsed)}. Its answer:\n\n{answer}"
@@ -482,8 +482,8 @@ def open_console(script: str, title: str) -> None:
 def open_install(key: str) -> None:
     h = HELPERS[key]
     open_console(
-        f"Write-Host 'Installing {h.product} for aqua...' -ForegroundColor Cyan; {h.install_windows}; "
-        f"Write-Host ''; Write-Host 'Done. Close this window, then click Sign in next to {h.name} in aqua.' "
+        f"Write-Host 'Installing {h.product} for Skein...' -ForegroundColor Cyan; {h.install_windows}; "
+        f"Write-Host ''; Write-Host 'Done. Close this window, then click Sign in next to {h.name} in Skein.' "
         "-ForegroundColor Green",
         f"Install {h.product}",
     )
@@ -512,7 +512,7 @@ def prompt_section(config: Config) -> str:
     if not ready:
         return (
             "# Your team\nNo helper agents are installed yet. If the user asks for Claude, ChatGPT, "
-            "Antigravity or Gemini to help, tell them to add one from the Team panel in the aqua app."
+            "Antigravity or Gemini to help, tell them to add one from the Team panel in the Skein app."
         )
     lines = [
         "# Your team",

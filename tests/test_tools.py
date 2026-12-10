@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from aqua.tools import ToolContext, build_registry, validate_input
-from aqua.tools.shell import is_read_only
+from skein.tools import ToolContext, build_registry, validate_input
+from skein.tools.shell import is_read_only
 
 
 def registry(memory, skills):
@@ -159,7 +159,7 @@ def test_file_tools_keep_a_copy_first(memory, skills, config, workdir):
 
 
 def test_checkpoints_undo_an_edit(tmp_path):
-    from aqua.checkpoints import Changed, Checkpoints, RevertError
+    from skein.checkpoints import Changed, Checkpoints, RevertError
 
     cp = Checkpoints(tmp_path / "home", "s1")
     f = tmp_path / "notes.txt"
@@ -175,7 +175,7 @@ def test_checkpoints_undo_an_edit(tmp_path):
 
     # a file that changed again needs force
     cp.before("t2", f)
-    f.write_text("aqua's\n")
+    f.write_text("skein's\n")
     cp.after("t2", ok=True)
     f.write_text("the user's\n")
     with pytest.raises(Changed):
@@ -185,7 +185,7 @@ def test_checkpoints_undo_an_edit(tmp_path):
 
 
 def test_checkpoints_new_files_and_no_ops(tmp_path):
-    from aqua.checkpoints import Checkpoints, RevertError
+    from skein.checkpoints import Checkpoints, RevertError
 
     cp = Checkpoints(tmp_path / "home", "s1")
     new = tmp_path / "new.txt"
@@ -207,3 +207,42 @@ def test_checkpoints_new_files_and_no_ops(tmp_path):
         cp.revert("../../etc")
     cp.delete_all()
     assert not cp.dir.exists()
+
+
+# ---- the rename from aqua --------------------------------------------------------
+
+def test_old_aqua_folder_is_moved(tmp_path, monkeypatch):
+    from skein.config import Config, skein_home
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    for name in ("SKEIN_HOME", "AQUA_HOME", "SKEIN_MODEL", "AQUA_MODEL", "SKEIN_PROVIDER", "AQUA_PROVIDER"):
+        monkeypatch.delenv(name, raising=False)
+    old = tmp_path / ".aqua"
+    (old / "memories").mkdir(parents=True)
+    (old / "memories" / "USER.md").write_text("Likes tea.")
+    (old / "config.json").write_text('{"provider": "ollama", "ollama_model": "qwen3:4b"}')
+
+    assert skein_home() == tmp_path / ".skein"
+    assert not old.exists()
+    assert (tmp_path / ".skein" / "memories" / "USER.md").read_text() == "Likes tea."
+    assert Config.load().active_model == "qwen3:4b"
+    # a later .aqua (an old copy that ran again) never overwrites the new folder
+    old.mkdir()
+    assert skein_home() == tmp_path / ".skein" and old.exists()
+
+
+def test_old_environment_variables_still_work(tmp_path, monkeypatch):
+    from skein.config import Config, skein_home
+
+    monkeypatch.delenv("SKEIN_HOME", raising=False)
+    monkeypatch.setenv("AQUA_HOME", str(tmp_path / "custom"))
+    assert skein_home() == tmp_path / "custom"
+    monkeypatch.setenv("SKEIN_HOME", str(tmp_path / "newer"))
+    assert skein_home() == tmp_path / "newer"  # the new name wins
+    monkeypatch.delenv("SKEIN_PROVIDER", raising=False)
+    monkeypatch.delenv("SKEIN_MODEL", raising=False)
+    monkeypatch.setenv("AQUA_PROVIDER", "ollama")
+    monkeypatch.setenv("AQUA_MODEL", "qwen3:14b")
+    cfg = Config.load()
+    assert cfg.provider == "ollama" and cfg.active_model == "qwen3:14b"

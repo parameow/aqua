@@ -1,6 +1,6 @@
-"""The aqua app window: a small local web server plus a browser page.
+"""The Skein app window: a small local web server plus a browser page.
 
-`aqua ui` starts the server on 127.0.0.1 and opens the page. The page talks to
+`skein ui` starts the server on 127.0.0.1 and opens the page. The page talks to
 the server over a JSON API and receives live updates (streamed text, tool
 calls, approval requests) as server-sent events.
 
@@ -57,12 +57,12 @@ OPENABLE = {
     ".html", ".htm", ".pdf", ".txt", ".md", ".csv", ".json", ".png", ".jpg", ".jpeg", ".gif",
     ".webp", ".svg", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".mp3", ".mp4", ".wav", ".log",
 }
-# What the page may keep in ~/.aqua/ui-state.json (instead of one browser's storage).
+# What the page may keep in ~/.skein/ui-state.json (instead of one browser's storage).
 UI_KEYS = {"pins": list, "tabs": list, "drafts": dict, "recent_folders": list}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MAX_DIR_ENTRIES = 500
 DEFAULT_PORT = 8642
-# Files a user may override in ~/.aqua/brand/ to rebrand the app window.
+# Files a user may override in ~/.skein/brand/ to rebrand the app window.
 BRAND_FILES = {"brand.css", "brand.js", "logo.svg", "favicon.png"}
 # Fixed types: on Windows, Python's mimetypes reads the registry, which can map
 # .js to text/plain and break the page.
@@ -123,6 +123,7 @@ class WebUI:
         self._out_lock = threading.Lock()
         self._out: list[str] = []
         self._out_sent = 0
+        self._out_id = ""  # the step the output belongs to
         self._out_last = 0.0
         self._out_timer: threading.Timer | None = None
 
@@ -149,6 +150,7 @@ class WebUI:
         self._tool_started = time.monotonic()
         with self._out_lock:
             self._out, self._out_sent = [], 0
+            self._out_id = self.app.agent.current_tool_id
         self.bus.emit("tool_call", id=self.app.agent.current_tool_id, name=name,
                       summary=summarize_args(name, args), meta=tool_meta(name, args))
 
@@ -180,7 +182,7 @@ class WebUI:
         self._out = []
         self._out_sent += len(chunk)
         self._out_last = time.monotonic()
-        self.bus.emit("tool_output", delta=chunk)
+        self.bus.emit("tool_output", id=self._out_id, delta=chunk)
 
     def tool_result(self, name: str, output: str, is_error: bool) -> None:
         self._flush()
@@ -717,7 +719,7 @@ def list_dirs(path: str | None, default: Path, show_hidden: bool = False) -> dic
     }
 
 
-BRAND_SAFE_NAME = "aqua"
+BRAND_SAFE_NAME = "Skein"
 
 
 def make_handler(app: App, token: str, port: int):
@@ -725,7 +727,7 @@ def make_handler(app: App, token: str, port: int):
     brand_dir = app.config.home / "brand"
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "aqua"
+        server_version = "skein"
         protocol_version = "HTTP/1.1"
 
         def log_message(self, *args) -> None:  # quiet
@@ -756,7 +758,7 @@ def make_handler(app: App, token: str, port: int):
             return self.headers.get("Host", "") in allowed_hosts
 
         def _token_ok(self, query: dict) -> bool:
-            given = self.headers.get("X-Aqua-Token") or (query.get("t") or [""])[0]
+            given = self.headers.get("X-Skein-Token") or (query.get("t") or [""])[0]
             return secrets.compare_digest(given, token)
 
         def _body(self, limit: int = 1_000_000) -> dict:
@@ -813,7 +815,7 @@ def make_handler(app: App, token: str, port: int):
                     except FileNotFoundError as e:
                         return self._error(404, str(e))
                     except PermissionError:
-                        return self._error(403, "aqua isn't allowed to open that file")
+                        return self._error(403, "Skein isn't allowed to open that file")
                     except (ValueError, OSError) as e:
                         return self._error(400, str(e))
                 if url.path == "/api/image":
@@ -847,7 +849,7 @@ def make_handler(app: App, token: str, port: int):
             try:
                 return self._post(url.path, body)
             except Busy:
-                return self._error(409, "aqua is busy with a reply. Stop it or wait for it to finish.")
+                return self._error(409, "Skein is busy with a reply. Stop it or wait for it to finish.")
             except Changed as e:
                 return self._json({"error": str(e), "changed": True}, 409)
             except FileNotFoundError as e:
@@ -1053,7 +1055,7 @@ def _token(config: Config) -> str:
 
 
 def _already_running(port: int, token: str) -> bool:
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ping", headers={"X-Aqua-Token": token})
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ping", headers={"X-Skein-Token": token})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(req, timeout=1.5) as r:
@@ -1070,14 +1072,14 @@ def _fail(message: str) -> int:
         try:
             import ctypes
 
-            ctypes.windll.user32.MessageBoxW(None, message, "aqua", 0x10)
+            ctypes.windll.user32.MessageBoxW(None, message, "Skein", 0x10)
         except Exception:  # noqa: BLE001
             pass
     return 1
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="aqua ui", description="Open the aqua app window.")
+    parser = argparse.ArgumentParser(prog="skein ui", description="Open the Skein app window.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--no-browser", action="store_true", help="Don't open a browser tab.")
     parser.add_argument("--ollama", action="store_true", help="Use a free local model through Ollama.")
@@ -1094,7 +1096,7 @@ def main(argv: list[str] | None = None) -> int:
 
     url = f"http://127.0.0.1:{args.port}/#t={token}"
     if _already_running(args.port, token):
-        print(f"aqua is already running. Opening {url.split('#')[0]}")
+        print(f"Skein is already running. Opening {url.split('#')[0]}")
         if not args.no_browser:
             webbrowser.open(url)
         return 0
@@ -1103,15 +1105,15 @@ def main(argv: list[str] | None = None) -> int:
         start = Path(config.ui_cwd).expanduser() if config.ui_cwd else Path.home()
         app = App(config, start if start.is_dir() else Path.home())
     except Exception as e:  # noqa: BLE001 - e.g. a broken config
-        return _fail(f"Couldn't start aqua: {e}")
+        return _fail(f"Couldn't start Skein: {e}")
     try:
         server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(app, token, args.port))
     except OSError:
-        return _fail(f"Port {args.port} is in use by another program. Try `aqua ui --port {args.port + 1}`.")
+        return _fail(f"Port {args.port} is in use by another program. Try `skein ui --port {args.port + 1}`.")
     server.daemon_threads = True
 
-    print(f"aqua {__version__} is running at http://127.0.0.1:{args.port}")
-    print("Keep this window open while you use aqua. Close it (or press Ctrl+C) to stop.")
+    print(f"Skein {__version__} is running at http://127.0.0.1:{args.port}")
+    print("Keep this window open while you use Skein. Close it (or press Ctrl+C) to stop.")
     if not args.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:

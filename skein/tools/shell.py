@@ -169,7 +169,7 @@ shell_tool = Tool(
             "command": {"type": "string", "description": f"The {SHELL_NAME} command line to run."},
             "workdir": {
                 "type": "string",
-                "description": "Directory to run in. Defaults to the directory aqua was started in.",
+                "description": "Directory to run in. Defaults to the directory Skein was started in.",
             },
             "timeout": {"type": "integer", "description": "Seconds before the command is killed."},
         },

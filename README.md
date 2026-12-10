@@ -1,4 +1,4 @@
-# aqua
+# Skein
 
 A personal AI agent that lives on your computer, in its own app window or in your terminal. It runs commands, reads and edits files and searches
 the web for you. It remembers who you are between sessions and writes itself reusable skills as it
@@ -14,16 +14,24 @@ Open PowerShell (press the Windows key, type `powershell`, press Enter), paste t
 irm https://raw.githubusercontent.com/parameow/aqua/claude/aqua-agent-v1/install.ps1 | iex
 ```
 
-It installs Python if you don't have it, sets up aqua in `%USERPROFILE%\aqua` and adds the `aqua`
-command. Then it asks how aqua should run:
+It installs Python if you don't have it, sets up Skein in `%USERPROFILE%\skein` and adds the `skein`
+command. Then it asks how Skein should run:
 
 1. **Free, on your PC, with Ollama** (the default): installs [Ollama](https://ollama.com), downloads
-   a model that fits your PC's memory (`qwen3:8b`, or `qwen3:4b` under 12 GB of RAM), and sets aqua
+   a model that fits your PC's memory (`qwen3:8b`, or `qwen3:4b` under 12 GB of RAM), and sets Skein
    to use it. No account or API key.
 2. **Claude**: asks for your Anthropic API key (pay-as-you-go, from platform.claude.com).
 
-It also puts an **aqua** shortcut on your desktop and in the Start menu, and opens the app when it
-finishes. Run the same line again to update aqua or switch.
+It also puts a **Skein** shortcut on your desktop and in the Start menu, and opens the app when it
+finishes. Run the same line again to update Skein or switch.
+
+### Used it when it was called aqua?
+
+Skein used to be called aqua. On Windows, run the install line above again: it closes the old
+version, removes its program files and shortcuts, and moves your memory, skills and chats from
+`%USERPROFILE%\.aqua` to `%USERPROFILE%\.skein`. On macOS and Linux, `skein` moves `~/.aqua` to
+`~/.skein` the first time it starts. Settings the app window kept in your browser carry over too,
+and the old `AQUA_HOME`, `AQUA_PROVIDER` and `AQUA_MODEL` variables still work.
 
 ### macOS and Linux
 
@@ -37,21 +45,21 @@ pip install -e .
 
 To use Claude, sign in to the Anthropic API with `ant auth login`, or set `ANTHROPIC_API_KEY`.
 To run free on your own machine instead, install [Ollama](https://ollama.com), run
-`ollama pull qwen3:8b`, and start aqua with `aqua --ollama`.
+`ollama pull qwen3:8b`, and start Skein with `skein --ollama`.
 
 ## The app
 
-![The aqua app](docs/app.png)
+![The Skein app](docs/app.png)
 
-Double-click the **aqua** shortcut, or run `aqua ui`. The app opens in your web browser and runs
+Double-click the **Skein** shortcut, or run `skein ui`. The app opens in your web browser and runs
 entirely on your computer (at `http://127.0.0.1:8642`; nothing is put on the internet). A small
 minimized window keeps it running: close that window to quit.
 
 It's laid out like a code editor: an icon rail on the left (chats, team, memory, skills, theme,
 settings), your chats beside it, tabs across the top (Settings, Memory and the rest open as tabs
 next to the chat), and a status bar along the bottom that shows the model, the working folder and
-whether aqua asks first. While aqua works, a thin line runs under the tabs and the status bar shows
-a running clock; it turns coral when aqua needs your OK. The look is bone-white type on a deep
+whether Skein asks first. While Skein works, a thin line runs under the tabs and the status bar shows
+a running clock; it turns coral when Skein needs your OK. The look is bone-white type on a deep
 green-black (dark, the default) or the same colours flipped (light); switch with the moon button.
 
 - **Chat** with replies in full Markdown: tables, checklists, quotes and code with syntax colours
@@ -60,8 +68,8 @@ green-black (dark, the default) or the same colours flipped (light); switch with
   command's output streams into its card while it runs. File edits show exactly what changed (green
   lines added, red lines removed). Three or more finished steps fold into one line, like
   *5 steps · Read 2 files, Searched, Edited a file*.
-- **Undo.** Every file aqua writes or edits gets an **Undo** button that puts the file back the way it
-  was (a file it created is removed). If you changed the file again since, aqua asks before throwing
+- **Undo.** Every file Skein writes or edits gets an **Undo** button that puts the file back the way it
+  was (a file it created is removed). If you changed the file again since, Skein asks before throwing
   that away, and it is told about the undo before your next message.
 - **Click a file name** in a reply to preview it, open it, show it in its folder or copy its path.
   Programs and scripts are never opened from here, only shown in their folder.
@@ -72,25 +80,25 @@ green-black (dark, the default) or the same colours flipped (light); switch with
   reply opens to show what it thought, also after you reopen the chat.
 - **Team cards** show which helper is working, whether it may change files, which folder it's in, a
   live timer, what it's doing right now (*▸ Read notes.txt*), and its answer.
-- **Approvals.** Before aqua runs a command or changes a file it asks: **Allow** (`Y`), **Always
+- **Approvals.** Before Skein runs a command or changes a file it asks: **Allow** (`Y`), **Always
   allow** (`A`) or **Don't allow** (`N`). The shield in the status bar shows whether it asks
   first; click it to switch.
 - **In the status bar:** click the **model** to switch (your Ollama models are listed with their
-  size), the **folder** to change where aqua works, and the context meter (how full the model's
+  size), the **folder** to change where Skein works, and the context meter (how full the model's
   memory of this chat is, plus an estimated cost for Claude) for a breakdown. Attach text files with
   the clip in the message box, or drag them in.
-- **Each chat keeps its own folder.** Reopen a chat and aqua is back in the folder it was working in.
+- **Each chat keeps its own folder.** Reopen a chat and Skein is back in the folder it was working in.
 - **Start page:** the working folder, model and safety setting at a glance (click any to change it),
   four suggestions to try, quick set-up links and your recent chats.
 - **Chats** are grouped by day. Search finds words inside your chats too, not only their titles. Pin, rename, export to Markdown or delete them from
   the `⋯` menu, or click the title at the top to rename. Pinned chats stay at the top.
 - **Chat tabs.** Chats you open stay as tabs across the top, like files in an editor. Click to
-  switch; `×` or a middle click closes one. aqua works on one chat at a time, so it asks you to wait
+  switch; `×` or a middle click closes one. Skein works on one chat at a time, so it asks you to wait
   (or stop it with `Esc`) before you switch away from a chat that's still running.
-- **Keep typing while it works.** Send a message while aqua is busy and it waits in line above the
+- **Keep typing while it works.** Send a message while Skein is busy and it waits in line above the
   box, then goes out when the reply finishes (click it to edit it, `×` to drop it). `Esc` or Stop
   ends the reply; anything still waiting comes back to the box.
-- **Drafts, pins and tabs are kept** in `~/.aqua/ui-state.json`, so they're the same in any browser.
+- **Drafts, pins and tabs are kept** in `~/.skein/ui-state.json`, so they're the same in any browser.
 - **Long pastes** (a log, a big file) become an attachment instead of filling the box.
 - **Code blocks** have a Wrap button for long lines (it applies to every block and is remembered).
 - **Drag the edge of the chat list** to make it wider or narrower; double-click the edge to reset.
@@ -100,7 +108,7 @@ green-black (dark, the default) or the same colours flipped (light); switch with
   and context size, and an optional notification when a long reply finishes in the background.
   Changes apply straight away; there's no Save button.
 - Works on narrow windows and phones (the rail and chats slide in from the left), hides the chat list
-  with `Ctrl+B`, and reconnects by itself if aqua restarts.
+  with `Ctrl+B`, and reconnects by itself if Skein restarts.
 
 **Keyboard shortcuts**
 
@@ -110,7 +118,7 @@ green-black (dark, the default) or the same colours flipped (light); switch with
 | `Alt+N` or `Ctrl+Shift+O` | New chat |
 | `Ctrl+B` | Show or hide the chat list |
 | `Alt+↑` / `Alt+↓` | Previous or next chat |
-| `Enter` while aqua works | Queue the message for when it finishes |
+| `Enter` while Skein works | Queue the message for when it finishes |
 | `Esc` | Close a menu or panel; otherwise stop the reply |
 | `↑` / `↓` in an empty message box | Messages you sent before |
 | `/` | Quick actions: `/new`, `/team`, `/memory`, `/skills`, `/export`, `/folder`, `/model`… |
@@ -121,30 +129,30 @@ green-black (dark, the default) or the same colours flipped (light); switch with
 ### Make it your own
 
 Everything with the name, colours and logo can be replaced without touching the code. Put any of
-these files in `~/.aqua/brand/` (on Windows, `%USERPROFILE%\.aqua\brand\`) and reload the page:
+these files in `~/.skein/brand/` (on Windows, `%USERPROFILE%\.skein\brand\`) and reload the page:
 
 | File | What it changes |
 |---|---|
-| `brand.css` | Colours and fonts. Set only the variables you want from [`aqua/web/static/brand.css`](aqua/web/static/brand.css), e.g. `:root { --brand: #e0662f; --brand-ink: #fff; }`. Tints, shadows and hover colours are mixed from them, and anything you leave out keeps aqua's default in both light and dark. Primary buttons use `--action` (the text colour by default); add `--action: var(--brand); --action-ink: var(--brand-ink);` for buttons in your brand colour |
+| `brand.css` | Colours and fonts. Set only the variables you want from [`skein/web/static/brand.css`](skein/web/static/brand.css), e.g. `:root { --brand: #e0662f; --brand-ink: #fff; }`. Tints, shadows and hover colours are mixed from them, and anything you leave out keeps Skein's default in both light and dark. Primary buttons use `--action` (the text colour by default); add `--action: var(--brand); --action-ink: var(--brand-ink);` for buttons in your brand colour |
 | `brand.js` | Name, tagline, input placeholder and the four starter suggestions (`window.BRAND = {...}`) |
 | `logo.svg` | The logo in the sidebar and next to replies |
 | `favicon.png` | The browser tab icon |
 
-Start by copying the matching file from `aqua/web/static/` and editing it.
+Start by copying the matching file from `skein/web/static/` and editing it.
 
 The app only accepts connections from your own computer and needs a secret token (kept in
-`~/.aqua/ui-token`) that the shortcut passes along, so other websites you visit can't talk to it.
+`~/.skein/ui-token`) that the shortcut passes along, so other websites you visit can't talk to it.
 
-## The team: aqua leads other AI agents
+## The team: Skein leads other AI agents
 
-![aqua leading Claude and ChatGPT](docs/team.png)
+![Skein leading Claude and ChatGPT](docs/team.png)
 
-aqua can hand work to the big AI agents you already use, and coordinate them. A small local
+Skein can hand work to the big AI agents you already use, and coordinate them. A small local
 model (like Qwen through Ollama) is enough to lead: it plans, splits the job up, sends each part to
 the right helper, passes results between them and checks the outcome. Try *"Build me a budget
 tracker in Projects/budget. Have Claude build it and ChatGPT check it for bugs."*
 
-| Helper | What aqua runs | Account you need |
+| Helper | What Skein runs | Account you need |
 |---|---|---|
 | **Claude** (Anthropic) | [Claude Code](https://code.claude.com), `claude -p` | Claude Pro or Max |
 | **ChatGPT** (OpenAI) | [Codex CLI](https://github.com/openai/codex), `codex exec` | ChatGPT Plus or higher |
@@ -153,40 +161,40 @@ tracker in Projects/budget. Have Claude build it and ChatGPT check it for bugs."
 
 Each helper is the company's own official command-line tool, signed in with your own account, and
 runs on your computer. To add one, open **Team** in the app and click **Install**, then **Sign in**
-(on Windows these open a window that does it for you), then **Test**. In the terminal, `aqua team`
-shows what's installed and how to add the rest; `aqua team test claude` checks one.
+(on Windows these open a window that does it for you), then **Test**. In the terminal, `skein team`
+shows what's installed and how to add the rest; `skein team test claude` checks one.
 
 How it works:
-- aqua gives a helper a job with the `delegate` tool in one of two modes. **look** only reads and
+- Skein gives a helper a job with the `delegate` tool in one of two modes. **look** only reads and
   answers (questions, research, reviews). **work** may change files and run commands in one folder.
-- aqua asks you before any helper works in **work** mode. Read-only jobs run without asking,
+- Skein asks you before any helper works in **work** mode. Read-only jobs run without asking,
   because the helpers enforce read-only themselves (Claude Code's plan mode, Codex's read-only
-  sandbox, Gemini's plan mode). Antigravity's CLI has no enforced read-only mode, so aqua asks
+  sandbox, Gemini's plan mode). Antigravity's CLI has no enforced read-only mode, so Skein asks
   before every Antigravity job.
 - A job stops after 30 minutes (`team_timeout`, in seconds) or when you press **Stop**.
 - Antigravity is marked experimental: its non-interactive mode has known bugs where it hangs or
   prints nothing when another program runs it
   ([#76](https://github.com/google-antigravity/antigravity-cli/issues/76),
-  [#318](https://github.com/google-antigravity/antigravity-cli/issues/318)), so aqua also asks it
+  [#318](https://github.com/google-antigravity/antigravity-cli/issues/318)), so Skein also asks it
   to write its answer to a file. If it misbehaves, use Gemini for Google's models instead.
-- Helpers start fresh each time and can't see your chat with aqua, so aqua writes them complete
+- Helpers start fresh each time and can't see your chat with Skein, so Skein writes them complete
   instructions.
 
 ## Use in the terminal
 
 ```bash
-aqua                      # interactive chat
-aqua "tidy up ~/Downloads by file type"   # one request, then exit
-aqua -c                   # continue your latest session
-aqua --yolo               # don't ask before running commands or writing files
-aqua --ollama             # use a free local model through Ollama
-aqua --ollama -m qwen3:14b   # ...a different local model (download it with `ollama pull` first)
+skein                      # interactive chat
+skein "tidy up ~/Downloads by file type"   # one request, then exit
+skein -c                   # continue your latest session
+skein --yolo               # don't ask before running commands or writing files
+skein --ollama             # use a free local model through Ollama
+skein --ollama -m qwen3:14b   # ...a different local model (download it with `ollama pull` first)
 ```
 
 In the chat, `/help` lists the commands: `/new`, `/sessions`, `/resume <id>`, `/memory`, `/skills`,
 `/auto`, `/thinking`, `/usage`, `/exit`.
 
-By default aqua asks before it runs any command that could change something, or writes a file.
+By default Skein asks before it runs any command that could change something, or writes a file.
 Read-only commands (`ls`, `cat`, `git status`, `grep`, ...) run without asking. Answer `a` at a
 prompt to stop asking for the rest of the session.
 
@@ -200,17 +208,17 @@ prompt to stop asking for the rest of the session.
 | `web_search`, `web_fetch` | Search the web and read pages (run by Anthropic) |
 | `memory` | Save, update and delete long-term memories |
 | `skill_view`, `skill_manage` | Load, create, update and delete skills |
-| `delegate` | Hand a job to Claude, ChatGPT, Antigravity or Gemini (see [The team](#the-team-aqua-leads-other-ai-agents)) |
+| `delegate` | Hand a job to Claude, ChatGPT, Antigravity or Gemini (see [The team](#the-team-skein-leads-other-ai-agents)) |
 
 ## How it learns
 
-**Memory.** aqua keeps two small notebooks in `~/.aqua/memories/`: `USER.md` (you: name,
+**Memory.** Skein keeps two small notebooks in `~/.skein/memories/`: `USER.md` (you: name,
 preferences, how you like to work) and `MEMORY.md` (its notes on your machine, your projects and
 lessons from its mistakes). It updates them on its own as it learns. Both have a size cap, so it has
 to keep them curated. They're loaded at the start of each session.
 
-**Skills.** When aqua finishes a task that took real work to figure out, it writes the procedure
-down as a skill: `~/.aqua/skills/<name>/SKILL.md`. Each session it sees the list of skill names and
+**Skills.** When Skein finishes a task that took real work to figure out, it writes the procedure
+down as a skill: `~/.skein/skills/<name>/SKILL.md`. Each session it sees the list of skill names and
 descriptions, and loads a skill's full steps when a task calls for it. When a skill turns out wrong,
 it fixes it. You can write or edit skills by hand too:
 
@@ -225,13 +233,13 @@ description: Build and deploy the Hugo blog to the VPS
 3. Check https://example.com loads; purge the CDN cache if it shows the old version.
 ```
 
-**Sessions.** Every conversation is saved to `~/.aqua/sessions/` and can be resumed. Copies kept for
-Undo live in `~/.aqua/backups/<chat>/` and are deleted with their chat.
+**Sessions.** Every conversation is saved to `~/.skein/sessions/` and can be resumed. Copies kept for
+Undo live in `~/.skein/backups/<chat>/` and are deleted with their chat.
 
 ## Claude or a local model
 
-aqua runs on Claude by default, or on a free local model through Ollama. Set `"provider": "ollama"`
-in `~/.aqua/config.json` to make Ollama the default (the Windows installer does this for you).
+Skein runs on Claude by default, or on a free local model through Ollama. Set `"provider": "ollama"`
+in `~/.skein/config.json` to make Ollama the default (the Windows installer does this for you).
 
 With Ollama, everything stays on your computer and costs nothing, but:
 
@@ -244,7 +252,7 @@ sets how much of the conversation the model can see at once.
 
 ## Configuration
 
-Optional settings go in `~/.aqua/config.json` (move the whole folder with `AQUA_HOME`):
+Optional settings go in `~/.skein/config.json` (move the whole folder with `SKEIN_HOME`):
 
 ```json
 {
@@ -267,12 +275,12 @@ Optional settings go in `~/.aqua/config.json` (move the whole folder with `AQUA_
 `team` sets per-helper options: `args` are extra flags passed to that helper's tool (for example
 to pick its model), and `command` points at the tool if it isn't on your PATH.
 
-`AQUA_PROVIDER` and `AQUA_MODEL` override the provider and model; `OLLAMA_HOST` points aqua at an
-Ollama server on another address. Other fields are in `aqua/config.py`.
+`SKEIN_PROVIDER` and `SKEIN_MODEL` override the provider and model; `OLLAMA_HOST` points Skein at an
+Ollama server on another address. Other fields are in `skein/config.py`.
 
 ## How it works
 
-`aqua/agent.py` holds the loop: stream Claude's reply, run the tools it asks for (asking you first
+`skein/agent.py` holds the loop: stream Claude's reply, run the tools it asks for (asking you first
 where needed), send the results back, and repeat until it answers. It uses the Claude API with:
 
 - adaptive thinking, with effort set to `high` for agentic work;
@@ -293,7 +301,7 @@ The tests use a scripted fake client, so they need no API key.
 
 ## Roadmap
 
-- Messaging gateway: talk to aqua from Telegram or Discord
-- Scheduled tasks: jobs aqua runs on its own (daily summaries, checks)
+- Messaging gateway: talk to Skein from Telegram or Discord
+- Scheduled tasks: jobs Skein runs on its own (daily summaries, checks)
 - Run several helpers at the same time on independent parts of a job
 - Let helpers continue an earlier job instead of starting fresh

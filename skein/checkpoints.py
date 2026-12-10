@@ -1,7 +1,7 @@
-"""Undo for file changes: before aqua writes or edits a file, it keeps a copy of
+"""Undo for file changes: before Skein writes or edits a file, it keeps a copy of
 how the file was, so a change can be put back with one click.
 
-Copies live in ~/.aqua/backups/<session id>/<tool call id>.json and are deleted
+Copies live in ~/.skein/backups/<session id>/<tool call id>.json and are deleted
 with their chat.
 """
 
@@ -22,7 +22,7 @@ class RevertError(Exception):
 
 
 class Changed(RevertError):
-    """The file changed again after aqua's edit."""
+    """The file changed again after Skein's edit."""
 
 
 def _sha(data: bytes | None) -> str:

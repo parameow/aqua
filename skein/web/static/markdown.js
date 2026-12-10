@@ -1,4 +1,4 @@
-// aqua's Markdown renderer and code highlighter. No dependencies: everything is
+// Skein's Markdown renderer and code highlighter. No dependencies: everything is
 // escaped first, so model output can never inject HTML into the page.
 (() => {
   "use strict";
@@ -99,7 +99,7 @@
     if (line.startsWith("-")) return "del";
     return "ctx";
   }
-  // Lines that start with '+', '-', ' ' or '@@' (aqua's own edit diffs, or git output).
+  // Lines that start with '+', '-', ' ' or '@@' (Skein's own edit diffs, or git output).
   function diffHTML(lines, raw) {
     return `<div class="diff">${lines.map((line) => {
       const kind = diffKind(line, raw);
@@ -313,5 +313,5 @@
     return out;
   }
 
-  window.AquaMD = { render, inline, highlight, diffHTML, diffStat, looksLikeDiff, esc, COPY_ICON };
+  window.SkeinMD = { render, inline, highlight, diffHTML, diffStat, looksLikeDiff, esc, COPY_ICON };
 })();

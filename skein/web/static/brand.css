@@ -1,12 +1,12 @@
-/* aqua brand: the colours and fonts of the app window.
+/* Skein brand: the colours and fonts of the app window.
 
    To rebrand without touching the code, put your own brand.css in
-   ~/.aqua/brand/ (next to brand.js, logo.svg and favicon.png). You only need
+   ~/.skein/brand/ (next to brand.js, logo.svg and favicon.png). You only need
    the variables you want to change, for example:
 
      :root { --brand: #e0662f; --brand-ink: #ffffff; }
 
-   Anything you leave out keeps aqua's default. Tints, shadows and hover states
+   Anything you leave out keeps Skein's default. Tints, shadows and hover states
    are mixed from these colours, so they follow your brand automatically.
    Primary buttons use --action (the ink by default); set
    --action: var(--brand); --action-ink: var(--brand-ink); for brand-coloured buttons. */

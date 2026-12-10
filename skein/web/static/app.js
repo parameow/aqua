@@ -1,16 +1,16 @@
-// aqua app window. Talks to the local aqua server (aqua/web/server.py).
+// Skein app window. Talks to the local Skein server (skein/web/server.py).
 (() => {
   "use strict";
-  const BRAND = window.BRAND || { name: "aqua", suggestions: [] };
-  const MD = window.AquaMD;
+  const BRAND = window.BRAND || { name: "Skein", suggestions: [] };
+  const MD = window.SkeinMD;
   const $ = (id) => document.getElementById(id);
   const esc = MD.esc;
   const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const MOD = IS_MAC ? "⌘" : "Ctrl";
   const ALT = IS_MAC ? "⌥" : "Alt";
-  // Pins, tabs, drafts and recent folders are also kept in ~/.aqua/ui-state.json, so they
+  // Pins, tabs, drafts and recent folders are also kept in ~/.skein/ui-state.json, so they
   // survive another port or browser. The rest (theme, widths) belongs to this browser.
-  const SYNCED = { "aqua-pins": "pins", "aqua-tabs": "tabs", "aqua-drafts": "drafts", "aqua-recent-folders": "recent_folders" };
+  const SYNCED = { "skein-pins": "pins", "skein-tabs": "tabs", "skein-drafts": "drafts", "skein-recent-folders": "recent_folders" };
   const syncQueue = {};
   let syncTimer = 0, syncReady = false;
   const store = {
@@ -33,10 +33,10 @@
   // ---- token: passed once in the URL fragment, then kept in localStorage ----
   const hashToken = new URLSearchParams(location.hash.slice(1)).get("t");
   if (hashToken) {
-    localStorage.setItem("aqua-token", hashToken);
+    localStorage.setItem("skein-token", hashToken);
     history.replaceState(null, "", location.pathname);
   }
-  const TOKEN = localStorage.getItem("aqua-token") || "";
+  const TOKEN = localStorage.getItem("skein-token") || "";
 
   // ---- icons ----
   const P = {
@@ -128,7 +128,7 @@
 
   // ---- API ----
   async function api(path, body) {
-    const opts = { headers: { "X-Aqua-Token": TOKEN } };
+    const opts = { headers: { "X-Skein-Token": TOKEN } };
     if (body !== undefined) {
       opts.method = "POST";
       opts.headers["Content-Type"] = "application/json";
@@ -574,11 +574,11 @@
     return esc(text.slice(0, i)) + `<mark>${esc(text.slice(i, i + q.length))}</mark>` + esc(text.slice(i + q.length));
   }
   // Pinned chats sit in their own group at the top of the list (kept in this browser).
-  let pins = store.get("aqua-pins", []);
+  let pins = store.get("skein-pins", []);
   const isPinned = (id) => pins.includes(id);
   function togglePin(id) {
     pins = isPinned(id) ? pins.filter((x) => x !== id) : [id, ...pins];
-    store.set("aqua-pins", pins);
+    store.set("skein-pins", pins);
     renderSessions();
     if (thread.querySelector(".welcome")) renderThread();
   }
@@ -637,7 +637,7 @@
   }
 
   // ---- chats kept open as tabs, in the order they were opened (kept in this browser) ----
-  let tabs = store.get("aqua-tabs", []);
+  let tabs = store.get("skein-tabs", []);
   const MAX_TABS = 8;
   function renderTabs() {
     const known = new Map((S.sessions || []).map((x) => [x.id, x]));
@@ -645,7 +645,7 @@
     tabs = tabs.filter((id) => known.has(id));
     if (known.has(cur) && !tabs.includes(cur)) tabs.push(cur);
     while (tabs.length > MAX_TABS) tabs.splice(tabs.findIndex((id) => id !== cur), 1);
-    store.set("aqua-tabs", tabs);
+    store.set("skein-tabs", tabs);
     const bar = $("chatTab").parentElement;
     bar.querySelectorAll(".tab.extra").forEach((el) => el.remove());
     const at = tabs.indexOf(cur);
@@ -662,7 +662,7 @@
       bar.insertBefore(el, $("panelTab"));
     });
   }
-  function closeTab(id) { tabs = tabs.filter((x) => x !== id); store.set("aqua-tabs", tabs); renderTabs(); }
+  function closeTab(id) { tabs = tabs.filter((x) => x !== id); store.set("skein-tabs", tabs); renderTabs(); }
 
   function workText() {
     const sec = Math.max(0, Math.floor((Date.now() - (turnStarted || Date.now())) / 1000));
@@ -746,7 +746,7 @@
     try {
       next = await api("/api/state");
     } catch (e) {
-      thread.innerHTML = `<div class="error-card"><div><strong>Can't reach ${esc(BRAND.name)}.</strong> ${esc(e.message)}. Open it again from the ${esc(BRAND.name)} shortcut, or run <code>aqua ui</code>.</div></div>`;
+      thread.innerHTML = `<div class="error-card"><div><strong>Can't reach ${esc(BRAND.name)}.</strong> ${esc(e.message)}. Open it again from the ${esc(BRAND.name)} shortcut, or run <code>skein ui</code>.</div></div>`;
       return;
     }
     // Keep short notes ("Stopped.", "Allowed") that only exist on this page.
@@ -779,7 +779,7 @@
   }
 
   // The first time the page loads: take pins, tabs, drafts and recent folders from
-  // ~/.aqua/ui-state.json, or hand this browser's over if the file has none yet.
+  // ~/.skein/ui-state.json, or hand this browser's over if the file has none yet.
   function adoptUi(ui) {
     ui = ui || {};
     const push = {};
@@ -787,9 +787,9 @@
       if (ui[key] !== undefined) { try { localStorage.setItem(k, JSON.stringify(ui[key])); } catch { /* blocked */ } }
       else { const local = store.get(k, undefined); if (local !== undefined) push[key] = local; }
     }
-    pins = store.get("aqua-pins", []);
-    tabs = store.get("aqua-tabs", []);
-    const d = store.get("aqua-drafts", {});
+    pins = store.get("skein-pins", []);
+    tabs = store.get("skein-tabs", []);
+    const d = store.get("skein-drafts", {});
     for (const k of Object.keys(drafts)) delete drafts[k];
     Object.assign(drafts, d);
     syncReady = true;
@@ -820,6 +820,8 @@
     return it;
   }
   const pendingTool = () => S.items.find((x) => x.kind === "tool" && x.status === "pending" && x.started);
+  // The card a live event is about: by its id (also after a reload mid-step), else the running one.
+  const toolFor = (ev) => (ev.id && S.items.find((x) => x.kind === "tool" && x.id === ev.id && x.status === "pending")) || pendingTool();
   function pushNote(note) { note.transient = true; S.items.push(note); }
 
   const handlers = {
@@ -859,17 +861,17 @@
     },
     // A running step's output, as it arrives: only that card's box is touched.
     tool_output(ev) {
-      const it = pendingTool();
+      const it = toolFor(ev);
       if (!it) return;
       const first = !it.live;
-      it.live = (it.live + ev.delta).slice(-20000);
+      it.live = ((it.live || "") + ev.delta).slice(-20000);
       const card = it._key && thread.querySelector(`details[data-key="${it._key}"]`);
       const box = card && card.querySelector(".live-out span");
       if (first || !box) { renderThread(); toBottom(); return; }
       box.textContent = it.live.slice(-6000).replace(/\n$/, "");
     },
     tool_result(ev) {
-      const it = pendingTool();
+      const it = toolFor(ev);
       if (it) {
         it.status = ev.is_error ? "error" : "done";
         it.is_error = ev.is_error;
@@ -922,9 +924,9 @@
   };
 
   function notify(title, body) {
-    if (!store.get("aqua-notify", false) || !("Notification" in window) || Notification.permission !== "granted") return;
+    if (!store.get("skein-notify", false) || !("Notification" in window) || Notification.permission !== "granted") return;
     try {
-      const n = new Notification(title, { body, icon: "favicon.png", tag: "aqua" });
+      const n = new Notification(title, { body, icon: "favicon.png", tag: "skein" });
       n.onclick = () => { window.focus(); n.close(); };
     } catch { /* not allowed here */ }
   }
@@ -975,7 +977,7 @@
   // Composer
   // =====================================================================
   let attachments = [];
-  const promptHistory = store.get("aqua-history", []);
+  const promptHistory = store.get("skein-history", []);
   let histIdx = -1;
 
   function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 240) + "px"; }
@@ -998,7 +1000,7 @@
   }
 
   // Drafts: what you typed stays with its chat, even after a reload.
-  const drafts = store.get("aqua-drafts", {});
+  const drafts = store.get("skein-drafts", {});
   let draftFor = null, draftTimer = 0;
   function saveDraft() {
     clearTimeout(draftTimer);
@@ -1009,7 +1011,7 @@
       const keys = Object.keys(drafts);
       for (const k of keys.slice(0, Math.max(0, keys.length - 50))) delete drafts[k];
     } else delete drafts[draftFor];
-    store.set("aqua-drafts", drafts);
+    store.set("skein-drafts", drafts);
   }
   function loadDraft(id) {
     if (draftFor === id) return;
@@ -1064,6 +1066,7 @@
   }
 
   async function send(text) {
+    if (!S) return;  // not connected yet (or opened without its link)
     const pics = text === undefined ? pictures() : [];
     text = (text ?? composeMessage()).trim();
     if (!text && !pics.length) return;
@@ -1072,7 +1075,7 @@
       const typed = input.value.trim();
       if (promptHistory[0] !== typed) promptHistory.unshift(typed);
       promptHistory.length = Math.min(promptHistory.length, 100);
-      store.set("aqua-history", promptHistory);
+      store.set("skein-history", promptHistory);
     }
     histIdx = -1;
     input.value = "";
@@ -1375,7 +1378,7 @@
     if (t.closest("[data-wrap-code]")) {
       const on = !thread.classList.contains("wrap-code");
       thread.classList.toggle("wrap-code", on);
-      store.set("aqua-wrap", on);
+      store.set("skein-wrap", on);
       return;
     }
     const cc = t.closest("[data-copy-code]");
@@ -1612,7 +1615,7 @@
       pins = pins.filter((x) => x !== id);
       tabs = tabs.filter((x) => x !== id);
       delete drafts[id];
-      try { localStorage.setItem("aqua-pins", JSON.stringify(pins)); localStorage.setItem("aqua-tabs", JSON.stringify(tabs)); localStorage.setItem("aqua-drafts", JSON.stringify(drafts)); } catch { /* blocked */ }
+      try { localStorage.setItem("skein-pins", JSON.stringify(pins)); localStorage.setItem("skein-tabs", JSON.stringify(tabs)); localStorage.setItem("skein-drafts", JSON.stringify(drafts)); } catch { /* blocked */ }
       toast(r.was_active ? "Chat deleted. Started a new one." : "Chat deleted.");
       await refresh();
     } catch (e) { toast(e.message); }
@@ -1726,7 +1729,7 @@
     w = Math.round(Math.max(SIDE_MIN, Math.min(SIDE_MAX, w)));
     document.documentElement.style.setProperty("--side-w", `${w}px`);
     resizer.setAttribute("aria-valuenow", String(w));
-    if (keep) store.set("aqua-side-w", w);
+    if (keep) store.set("skein-side-w", w);
   }
   resizer.setAttribute("aria-valuemin", String(SIDE_MIN));
   resizer.setAttribute("aria-valuemax", String(SIDE_MAX));
@@ -1759,7 +1762,7 @@
   });
   function resetSideW() {
     document.documentElement.style.removeProperty("--side-w");
-    try { localStorage.removeItem("aqua-side-w"); } catch { /* storage blocked */ }
+    try { localStorage.removeItem("skein-side-w"); } catch { /* storage blocked */ }
   }
 
   // =====================================================================
@@ -1781,7 +1784,7 @@
     const collapsed = document.documentElement.dataset.side === "collapsed";
     if (collapsed) delete document.documentElement.dataset.side;
     else document.documentElement.dataset.side = "collapsed";
-    store.set("aqua-side", collapsed ? "open" : "collapsed");
+    store.set("skein-side", collapsed ? "open" : "collapsed");
     markRail();
   }
   $("menuBtn").addEventListener("click", toggleSidebar);
@@ -1802,7 +1805,7 @@
   function setTheme(t) {
     if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
     else { t = "system"; delete document.documentElement.dataset.theme; }
-    store.set("aqua-theme", t);
+    store.set("skein-theme", t);
     showTheme();
     if (panel === "settings") renderPanel();
   }
@@ -1905,10 +1908,10 @@
   // =====================================================================
   // Folder picker
   // =====================================================================
-  const recentFolders = () => store.get("aqua-recent-folders", []);
+  const recentFolders = () => store.get("skein-recent-folders", []);
   function rememberFolder(p) {
     const list = [p, ...recentFolders().filter((x) => x !== p)].slice(0, 6);
-    store.set("aqua-recent-folders", list);
+    store.set("skein-recent-folders", list);
   }
   function crumbs(path) {
     const sep = path.includes("\\") ? "\\" : "/";
@@ -2012,9 +2015,9 @@
       { label: "Expand all steps", icon: "unfold", run: () => foldSteps(true) },
       { label: "Collapse all steps", icon: "fold", run: () => foldSteps(false) });
     list.push(
-      { label: "Wrap long lines in code", icon: "wrap", side: thread.classList.contains("wrap-code") ? "on" : "", run: () => { const on = !thread.classList.contains("wrap-code"); thread.classList.toggle("wrap-code", on); store.set("aqua-wrap", on); } },
+      { label: "Wrap long lines in code", icon: "wrap", side: thread.classList.contains("wrap-code") ? "on" : "", run: () => { const on = !thread.classList.contains("wrap-code"); thread.classList.toggle("wrap-code", on); store.set("skein-wrap", on); } },
       { label: "Reset chat list width", icon: "sidebar", run: resetSideW });
-    if (tabs.filter((id) => id !== S.session.id).length) list.push({ label: "Close other chat tabs", icon: "x", run: () => { tabs = tabs.filter((id) => id === S.session.id); store.set("aqua-tabs", tabs); renderTabs(); } });
+    if (tabs.filter((id) => id !== S.session.id).length) list.push({ label: "Close other chat tabs", icon: "x", run: () => { tabs = tabs.filter((id) => id === S.session.id); store.set("skein-tabs", tabs); renderTabs(); } });
     if (saved()) {
       list.splice(4, 0, { label: "Rename chat", icon: "edit", run: () => $("chatTitle").click() });
       list.splice(5, 0, { label: isPinned(S.session.id) ? "Unpin this chat" : "Pin this chat", icon: "pin", run: () => togglePin(S.session.id) });
@@ -2319,7 +2322,7 @@
     const c = S.config;
     const isOllama = c.provider === "ollama";
     const theme = getTheme();
-    const notifyOn = store.get("aqua-notify", false) && "Notification" in window && Notification.permission === "granted";
+    const notifyOn = store.get("skein-notify", false) && "Notification" in window && Notification.permission === "granted";
     const models = modelsCache ? (isOllama ? modelsCache.ollama.models.map((m) => m.name) : modelsCache.claude.map((m) => m.name)) : (isOllama ? ["qwen3:8b", "qwen3:4b", "qwen3:14b"] : ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
     const seg = (name, value, opts) => opts.map(([v, title, sub, ic]) => `<button type="button" data-${name}="${v}" aria-pressed="${value === v}"><strong>${ic ? icon(ic) : ""}${esc(title)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</button>`).join("");
     const sw = (id, on, label, sub, disabled) => `<div class="row-switch${disabled ? " off" : ""}"><span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ""}</span><label class="switch"><input type="checkbox" id="${id}" ${on ? "checked" : ""}${disabled ? " disabled" : ""}><span class="track"></span><span class="sr">${esc(label)}</span></label></div>`;
@@ -2419,7 +2422,7 @@
         const perm = await Notification.requestPermission().catch(() => "denied");
         if (perm !== "granted") { on = false; t.checked = false; toast("Your browser blocked notifications for this page."); }
       }
-      store.set("aqua-notify", on);
+      store.set("skein-notify", on);
       if (on) toast("You'll get a notification when a long reply finishes.");
     }
   });
@@ -2530,12 +2533,12 @@
   // =====================================================================
   $("paletteKbd").textContent = `${MOD} K`;
   showTheme();
-  thread.classList.toggle("wrap-code", store.get("aqua-wrap", false));
+  thread.classList.toggle("wrap-code", store.get("skein-wrap", false));
   $("newChatKbd").textContent = IS_MAC ? "⌥ N" : "Alt N";
   input.placeholder = BRAND.placeholder || `Message ${BRAND.name}`;
   document.title = BRAND.name;
   if (!TOKEN) {
-    thread.innerHTML = `<div class="error-card"><div><strong>Open ${esc(BRAND.name)} from its shortcut.</strong> This page needs the link that <code>aqua ui</code> opens.</div></div>`;
+    thread.innerHTML = `<div class="error-card"><div><strong>Open ${esc(BRAND.name)} from its shortcut.</strong> This page needs the link that <code>skein ui</code> opens.</div></div>`;
     return;
   }
   refresh(true).then(() => { if (S) connect(); });

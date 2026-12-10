@@ -187,7 +187,7 @@ def export_filename(title: str) -> str:
     return (slug or "chat") + ".md"
 
 
-def export_markdown(title: str, messages: list[dict], assistant: str = "aqua", model: str = "") -> str:
+def export_markdown(title: str, messages: list[dict], assistant: str = "Skein", model: str = "") -> str:
     """The conversation as a Markdown document, with one line per tool call."""
     today = datetime.date.today().isoformat()
     lines = [f"# {title or 'Chat'}", "", f"_Exported from {assistant} on {today}" + (f" · {model}_" if model else "_"), ""]

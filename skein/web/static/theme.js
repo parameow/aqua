@@ -4,9 +4,18 @@
 (function () {
   var t = null, w = null;
   try {
-    t = localStorage.getItem("aqua-theme");
-    if (localStorage.getItem("aqua-side") === "\"collapsed\"" || localStorage.getItem("aqua-side") === "collapsed") document.documentElement.dataset.side = "collapsed";
-    w = parseInt(localStorage.getItem("aqua-side-w"), 10);
+    // Skein used to be called aqua: carry over what this browser kept under the old names.
+    for (var i = localStorage.length - 1; i >= 0; i--) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf("aqua-") === 0) {
+        var nk = "skein-" + k.slice(5);
+        if (localStorage.getItem(nk) === null) localStorage.setItem(nk, localStorage.getItem(k));
+        localStorage.removeItem(k);
+      }
+    }
+    t = localStorage.getItem("skein-theme");
+    if (localStorage.getItem("skein-side") === "\"collapsed\"" || localStorage.getItem("skein-side") === "collapsed") document.documentElement.dataset.side = "collapsed";
+    w = parseInt(localStorage.getItem("skein-side-w"), 10);
   } catch (e) {}
   if (t) t = t.replace(/"/g, "");
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;

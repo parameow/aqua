@@ -1,4 +1,4 @@
-/* aqua, the console.
+/* Skein, the console.
    IDEA a quiet workbench: a frame (rail, chat list, tabs, status bar) around the conversation, its
         tools and the panels, which open as tabs, as in a code editor
    LAYOUT icon rail | chat list (drag to resize) | tabs over the work | status bar along the bottom;
@@ -13,7 +13,7 @@
    SYSTEM one button pair, one card, one chip (a dot and a word), two boxes deep at most,
           shadows only on floating things, nothing under 13px, sentence case */
 
-/* ---- Fallbacks. A custom ~/.aqua/brand/brand.css replaces aqua's whole file, so every
+/* ---- Fallbacks. A custom ~/.skein/brand/brand.css replaces Skein's whole file, so every
    token it leaves out falls back to these. :where() keeps them weaker than any brand rule. ---- */
 :where(:root) {
   --font-display: "Onest", "Segoe UI", system-ui, sans-serif;

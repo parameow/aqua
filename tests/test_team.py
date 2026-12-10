@@ -10,9 +10,9 @@ import time
 
 import pytest
 
-from aqua import team
-from aqua.prompt import build_system_prompt
-from aqua.tools import ToolContext, build_registry
+from skein import team
+from skein.prompt import build_system_prompt
+from skein.tools import ToolContext, build_registry
 
 # A stand-in for each helper's CLI. It logs how it was called, then answers the
 # way the real tool does: JSON on stdout (claude, gemini), the -o file (codex),

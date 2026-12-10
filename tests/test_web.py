@@ -12,8 +12,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 import pytest
 
-from aqua.display import display_items, summarize_args
-from aqua.web.server import App, make_handler
+from skein.display import display_items, summarize_args
+from skein.web.server import App, make_handler
 
 from .test_ollama import FakeOllama, chunk, final
 
@@ -29,7 +29,7 @@ class Client:
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(self.base + path, data=data, method=method)
         if token:
-            req.add_header("X-Aqua-Token", token)
+            req.add_header("X-Skein-Token", token)
         if data is not None:
             req.add_header("Content-Type", ctype)
         if host:
@@ -159,15 +159,17 @@ def _run_theme_js(stored):
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
-    src = (Path(__file__).parent.parent / "aqua" / "web" / "static" / "theme.js").read_text()
+    src = (Path(__file__).parent.parent / "skein" / "web" / "static" / "theme.js").read_text()
     harness = (
         "const store = " + json.dumps(stored) + ";\n"
         "const props = {}; const meta = {};\n"
-        "globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null) };\n"
+        "globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null),\n"
+        "  setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; },\n"
+        "  key: (i) => Object.keys(store)[i] ?? null, get length() { return Object.keys(store).length; } };\n"
         "globalThis.document = { documentElement: { dataset: {}, style: { setProperty: (k, v) => { props[k] = v; } } },\n"
         "  getElementById: (id) => (id === 'themeColor' ? { setAttribute: (k, v) => { meta[k] = v; } } : null) };\n"
         + src
-        + "\nconsole.log(JSON.stringify({ data: document.documentElement.dataset, props, meta }));\n"
+        + "\nconsole.log(JSON.stringify({ data: document.documentElement.dataset, props, meta, store }));\n"
     )
     out = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30, check=True).stdout
     return json.loads(out)
@@ -176,16 +178,24 @@ def _run_theme_js(stored):
 def test_theme_script_reads_saved_values():
     """The app saves settings as JSON (with quotes); the early script must still read them."""
     assert _run_theme_js({})["data"] == {"theme": "dark"}
-    assert _run_theme_js({"aqua-theme": '"light"'})["data"]["theme"] == "light"
-    assert _run_theme_js({"aqua-theme": "light"})["data"]["theme"] == "light"
-    assert "theme" not in _run_theme_js({"aqua-theme": '"system"'})["data"]
-    collapsed = _run_theme_js({"aqua-side": '"collapsed"', "aqua-side-w": "320"})
+    assert _run_theme_js({"skein-theme": '"light"'})["data"]["theme"] == "light"
+    assert _run_theme_js({"skein-theme": "light"})["data"]["theme"] == "light"
+    assert "theme" not in _run_theme_js({"skein-theme": '"system"'})["data"]
+    collapsed = _run_theme_js({"skein-side": '"collapsed"', "skein-side-w": "320"})
     assert collapsed["data"]["side"] == "collapsed"
     assert collapsed["props"] == {"--side-w": "320px"}
-    assert _run_theme_js({"aqua-side-w": "9000"})["props"] == {}  # out of range: ignored
+    assert _run_theme_js({"skein-side-w": "9000"})["props"] == {}  # out of range: ignored
     # The browser's bar matches the theme from the first paint.
     assert _run_theme_js({})["meta"] == {"content": "#121715"}
-    assert _run_theme_js({"aqua-theme": '"light"'})["meta"] == {"content": "#e3e2da"}
+    assert _run_theme_js({"skein-theme": '"light"'})["meta"] == {"content": "#e3e2da"}
+
+
+def test_theme_script_carries_over_old_names():
+    """Settings this browser kept when Skein was called aqua move to the new names."""
+    out = _run_theme_js({"aqua-theme": '"light"', "aqua-pins": '["a"]', "skein-tabs": '["b"]', "aqua-tabs": '["old"]',
+                         "other": "x"})
+    assert out["data"]["theme"] == "light"
+    assert out["store"] == {"skein-theme": '"light"', "skein-pins": '["a"]', "skein-tabs": '["b"]', "other": "x"}
 
 
 def test_everyday_conveniences(web):
@@ -198,7 +208,7 @@ def test_everyday_conveniences(web):
     for part in ('id="queue"', 'id="progress"', 'id="sideResize"', 'role="separator"'):
         assert part in html, part
     # Each is kept in this browser under its own key.
-    for key in ("aqua-drafts", "aqua-pins", "aqua-tabs", "aqua-side-w", "aqua-wrap"):
+    for key in ("skein-drafts", "skein-pins", "skein-tabs", "skein-side-w", "skein-wrap"):
         assert f'"{key}"' in js, key
     # Sending while it works queues the message instead of refusing it.
     send = js.split("async function send(text)", 1)[1].split("async function post(text)", 1)[0]
@@ -220,7 +230,7 @@ def test_partial_brand_keeps_working(web):
     for token in ("--brand", "--brand-ink", "--deep", "--raised", "--bg", "--ink", "--muted", "--brand-text", "--accent"):
         assert f"{token}:" in fallbacks, token
     assert ':where(:root[data-theme="dark"])' in css
-    default = (Path(__file__).parent.parent / "aqua" / "web" / "static" / "brand.css").read_text()
+    default = (Path(__file__).parent.parent / "skein" / "web" / "static" / "brand.css").read_text()
     for token in ("--raised", "--bg", "--ink"):
         assert f"{token}:" in default
 
@@ -326,7 +336,7 @@ def test_display_items_pairs_tools_with_results():
             {"type": "thinking", "thinking": "Check the folder first.", "signature": "sig"},
             {"type": "text", "text": "Looking."},
             {"type": "tool_use", "id": "t1", "name": "run_shell", "input": {"command": "ls"}},
-            {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {"query": "aqua"}},
+            {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {"query": "skein"}},
         ]},
         {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": "t1", "content": "a.txt\nb.txt", "is_error": False},
@@ -363,7 +373,7 @@ def test_team_endpoints(web):
 # ---- v2 API ---------------------------------------------------------------------
 
 def _save_session(app, sid, title, text="hello there", age=0):
-    from aqua.session import Session
+    from skein.session import Session
 
     s = Session(app.config, sid)
     s.title = title
@@ -430,7 +440,7 @@ def test_export_markdown(web):
     assert status == 200 and r["filename"] == "make-notestxt.md"
     md = r["markdown"]
     assert md.startswith("# make notes.txt\n")
-    assert "## You\n\nmake notes.txt" in md and "## aqua" in md
+    assert "## You\n\nmake notes.txt" in md and "## Skein" in md
     assert "- *Wrote* `notes.txt`" in md and "Done, notes.txt says hello." in md
     other = _save_session(app, "20260101-000000-aaaaaa", "Older chat", text="hi")
     assert "# Older chat" in client.json("GET", f"/api/session/export?id={other.id}")[1]["markdown"]
@@ -472,7 +482,7 @@ def test_change_working_folder(web):
 def test_display_path():
     from pathlib import Path
 
-    from aqua.web.server import display_path
+    from skein.web.server import display_path
 
     home = Path.home()
     assert display_path(home) == "~"
@@ -627,7 +637,7 @@ def test_skill_save(web):
 
 
 def test_tool_meta_for_edits_and_delegation():
-    from aqua.display import tool_meta
+    from skein.display import tool_meta
 
     meta = tool_meta("edit_file", {"path": "a.py", "old_text": "x = 1\ny = 2", "new_text": "x = 1\ny = 3"})
     assert meta["path"] == "a.py" and "-y = 2" in meta["diff"] and "+y = 3" in meta["diff"]
@@ -639,8 +649,8 @@ def test_tool_meta_for_edits_and_delegation():
 
 
 def test_edit_approval_shows_a_diff(config, workdir):
-    from aqua.tools import ToolContext
-    from aqua.tools.files import edit_file_tool
+    from skein.tools import ToolContext
+    from skein.tools.files import edit_file_tool
 
     ctx = ToolContext(config=config, cwd=workdir)
     desc = edit_file_tool.approval({"path": "a.py", "old_text": "a\nb\nc", "new_text": "a\nB\nc"}, ctx)
@@ -743,7 +753,7 @@ def test_file_preview(web):
 
 
 def test_open_and_reveal_files(web, monkeypatch):
-    from aqua.web import server
+    from skein.web import server
 
     client, app, workdir = web
     launched = []
@@ -823,7 +833,7 @@ def test_search_inside_chats(web):
     assert client.call("GET", "/api/search?q=pineapple", token=None)[0] == 401
 
 
-def test_page_state_is_kept_in_aqua_home(web):
+def test_page_state_is_kept_in_skein_home(web):
     client, app, _ = web
     assert client.json("GET", "/api/state")[1]["ui"] == {}
     status, r = client.json("POST", "/api/ui", {"pins": ["a"], "drafts": {"a": "half a thought"}})
@@ -864,6 +874,7 @@ def test_live_command_output(config, workdir):
         live = "".join(e["delta"] for e in events if e["type"] == "tool_output")
         result = next(e for e in events if e["type"] == "tool_result")
         assert "one\ntwo" in live
+        assert all(e["id"] == call["id"] for e in events if e["type"] == "tool_output")
         assert result["id"] == call["id"] and not result.get("undo")  # a command has nothing to undo
         # live output comes before the result
         kinds = [e["type"] for e in events]
@@ -911,7 +922,7 @@ def test_each_chat_keeps_its_folder(web, tmp_path):
 
 
 def test_older_chats_find_their_folder(config, tmp_path):
-    from aqua.session import Session, folder_from_prompt
+    from skein.session import Session, folder_from_prompt
 
     assert folder_from_prompt("x\n- Working directory: C:\\Users\\me\\Docs\n- y") == "C:\\Users\\me\\Docs"
     assert folder_from_prompt("nothing") == ""
@@ -926,7 +937,7 @@ def test_older_chats_find_their_folder(config, tmp_path):
 
 
 def test_session_saves_the_model_in_use(config):
-    from aqua.session import Session
+    from skein.session import Session
 
     config.provider = "ollama"
     config.ollama_model = "qwen3:8b"
@@ -937,7 +948,7 @@ def test_session_saves_the_model_in_use(config):
 
 
 def test_app_prompt_says_markdown_is_shown(web, memory, skills, workdir):
-    from aqua.prompt import build_system_prompt
+    from skein.prompt import build_system_prompt
 
     _, app, _ = web
     assert "renders headings" in app.agent.session.system
@@ -961,7 +972,7 @@ def test_local_reasoning_is_kept(config, workdir):
 
 
 def test_drop_from_prunes_reasoning(config):
-    from aqua.session import NOTE_PREFIX, Session, user_text
+    from skein.session import NOTE_PREFIX, Session, user_text
 
     s = Session(config, "20260101-000000-aaaaaa")
     s.messages = [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"},

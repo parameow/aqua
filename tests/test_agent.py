@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from aqua.agent import COMPACTION_BETA, FALLBACK_BETA, Agent
-from aqua.session import Session
+from skein.agent import COMPACTION_BETA, FALLBACK_BETA, Agent
+from skein.session import Session
 
 from .conftest import FakeClient, RecordingUI, make_message
 

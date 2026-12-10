@@ -1,6 +1,6 @@
 """Skills: reusable procedures the agent writes for itself.
 
-A skill is a folder ``~/.aqua/skills/<name>/`` holding a ``SKILL.md`` with a
+A skill is a folder ``~/.skein/skills/<name>/`` holding a ``SKILL.md`` with a
 short YAML-style front matter (name, description) and a markdown body. Only
 the name and description go into the system prompt; the agent loads the full
 body with the skill_view tool when a task calls for it.

@@ -1,7 +1,7 @@
-"""Run aqua on a local model through Ollama (https://ollama.com): free, private,
+"""Run Skein on a local model through Ollama (https://ollama.com): free, private,
 no API key. Uses Ollama's native /api/chat endpoint with tool calling.
 
-aqua keeps every conversation in Claude's message format. This module
+Skein keeps every conversation in Claude's message format. This module
 translates that history to Ollama's format for each request, and turns
 Ollama's reply back into the same kind of blocks the agent loop expects.
 """
@@ -77,7 +77,7 @@ def visible_text(raw: str) -> str:
 
 
 def tool_definitions(anthropic_tools: list[dict]) -> list[dict]:
-    """Convert aqua's tool definitions to Ollama's function-tool format."""
+    """Convert Skein's tool definitions to Ollama's function-tool format."""
     out = []
     for t in anthropic_tools:
         if "input_schema" not in t:  # server tools (web search) only exist on Claude
@@ -106,7 +106,7 @@ def _text_of(content: Any) -> str:
 
 
 def to_ollama_messages(system: str, messages: list[dict]) -> list[dict]:
-    """Translate aqua's (Claude-format) history into Ollama chat messages."""
+    """Translate Skein's (Claude-format) history into Ollama chat messages."""
     out: list[dict] = [{"role": "system", "content": system}]
     tool_names: dict[str, str] = {}
     for m in messages:
@@ -146,7 +146,7 @@ def to_ollama_messages(system: str, messages: list[dict]) -> list[dict]:
                 if images:  # vision models read these; others ignore them
                     msg["images"] = images
                 out.append(msg)
-        # Other roles (mid-conversation system messages) aren't used by aqua.
+        # Other roles (mid-conversation system messages) aren't used by Skein.
     return out
 
 
@@ -192,8 +192,8 @@ class OllamaBackend:
             )
         if "does not support tools" in low:
             return (
-                f"The model '{self.model}' can't use tools, which aqua needs. Pick one that can, "
-                "for example `aqua -m qwen3:8b` (download it first with `ollama pull qwen3:8b`)."
+                f"The model '{self.model}' can't use tools, which Skein needs. Pick one that can, "
+                "for example `skein -m qwen3:8b` (download it first with `ollama pull qwen3:8b`)."
             )
         return f"Ollama returned an error ({status}): {detail or 'no details'}"
 

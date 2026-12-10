@@ -5,16 +5,16 @@ from pathlib import Path
 import pytest
 from anthropic.types.beta import BetaMessage
 
-from aqua.config import Config
-from aqua.memory import MemoryStore
-from aqua.skills import SkillStore
-from aqua.tools import ToolContext
+from skein.config import Config
+from skein.memory import MemoryStore
+from skein.skills import SkillStore
+from skein.tools import ToolContext
 
 
 @pytest.fixture
 def config(tmp_path, monkeypatch) -> Config:
-    monkeypatch.setenv("AQUA_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("AQUA_MODEL", raising=False)
+    monkeypatch.setenv("SKEIN_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("SKEIN_MODEL", raising=False)
     cfg = Config.load()
     cfg.ensure_dirs()
     return cfg

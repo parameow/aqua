@@ -16,7 +16,7 @@ class ToolError(Exception):
 @dataclass
 class ToolContext:
     config: Config
-    cwd: Any  # pathlib.Path; the directory aqua was started in
+    cwd: Any  # pathlib.Path; the directory Skein was started in
     # Called with a human-readable description; returns True to allow the action.
     approve: Callable[[str], bool] = lambda _desc: True
     # Returns True once the user has asked to stop (long-running tools poll it).
