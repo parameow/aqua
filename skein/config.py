@@ -96,6 +96,9 @@ class Config:
     # Use the app from your phone over your Wi-Fi (or Tailscale). Off unless you switch it on in
     # Connections → Phone. Phones pair with a code; see skein/web/phone.py.
     phone_access: bool = False
+    # The most Claude may cost in a calendar month, in US dollars (0: no limit). Skein warns at
+    # 80% and stops before a request that would go over. See the Billing page.
+    monthly_limit: float = 0
 
     @property
     def home(self) -> Path:

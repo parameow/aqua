@@ -18,6 +18,10 @@ remembers you between chats and gets better at what you ask for most.</p>
 - **Leads a team.** It can hand jobs to Claude Code, ChatGPT's Codex, Gemini and Antigravity.
 - **Claude or fully local.** Use Claude, or a free model on your own computer with Ollama, and even
   train your own.
+- **Knows what it costs.** A Billing page shows what Claude has cost you by day and month, and a
+  monthly limit stops it before it goes over.
+
+Website: **[parameow.github.io/skein](https://parameow.github.io/skein/)**
 
 <p align="center">
   <img src="docs/app-light.png" width="70%" alt="Skein in light mode">&nbsp;
@@ -94,7 +98,8 @@ a running clock; it turns coral when Skein needs your OK. The default look, **Si
 glass over soft grey silk, in light or dark; switch the theme and the look in **Settings**.
 
 - **Chat** with replies in full Markdown: tables, checklists, quotes and code with syntax colours
-  and a Copy button. Hover a message to copy it; **Retry** or **Edit** your latest message to run it again.
+  and a Copy button. Hover a message to copy it; **Retry** your latest message, or
+  **Edit** any message you sent to run the chat again from there (what came after it is replaced).
 - **See the work.** Each command and file change is a card with its status and how long it took. A
   command's output streams into its card while it runs. File edits show exactly what changed (green
   lines added, red lines removed). Three or more finished steps fold into one line, like
@@ -116,20 +121,32 @@ glass over soft grey silk, in light or dark; switch the theme and the look in **
   first; click it to switch.
 - **In the status bar:** click the **model** to switch (your Ollama models are listed with their
   size), the **folder** to change where Skein works, and the context meter (how full the model's
-  memory of this chat is, plus an estimated cost for Claude) for a breakdown. Attach text files with
-  the clip in the message box, or drag them in.
+  memory of this chat is, plus an estimated cost for Claude) for a breakdown.
+- **Documents and files.** Attach with the clip or drag them in: text and code files, and documents
+  (PDF, Word, Excel, PowerPoint and OpenDocument, up to 20 MB). Skein reads the text out of them on
+  your computer, so you can ask about a lease, a spreadsheet or a slide deck with any model. Scanned
+  PDFs are pictures with no text in them, so those can't be read this way.
 - **Each chat keeps its own folder.** Reopen a chat and Skein is back in the folder it was working in.
 - **Start page:** the working folder, model and safety setting at a glance (click any to change it),
   four suggestions to try, quick set-up links and your recent chats.
-- **Chats** are grouped by day. Search finds words inside your chats too, not only their titles. Pin, rename, export to Markdown or delete them from
-  the `⋯` menu, or click the title at the top to rename. Pinned chats stay at the top.
+- **Chats** are grouped by day. Search finds words inside your chats too, not only their titles. Pin,
+  rename, export to Markdown or delete them from the `⋯` menu, or click the title at the top to
+  rename. Pinned chats stay at the top.
+- **Projects and the archive.** From a chat's `⋯` menu, add it to a project (*House move*,
+  *Work*) and the list groups those chats under the project's name; click the name to fold it.
+  **Archive** tidies a chat away under *Archived* at the bottom of the list; search still finds it.
+- **Ask a helper again.** When a helper's job fails, its card has an **Ask again** button.
+- **Notifications.** Switch them on in Settings and Skein tells you when a long reply finishes, a
+  helper is done, a scheduled task runs, it needs your OK, or you're close to your spending limit,
+  while the app is in the background.
 - **Chat tabs.** Chats you open stay as tabs across the top, like files in an editor. Click to
   switch; `×` or a middle click closes one. Skein works on one chat at a time, so it asks you to wait
   (or stop it with `Esc`) before you switch away from a chat that's still running.
 - **Keep typing while it works.** Send a message while Skein is busy and it waits in line above the
   box, then goes out when the reply finishes (click it to edit it, `×` to drop it). `Esc` or Stop
   ends the reply; anything still waiting comes back to the box.
-- **Drafts, pins and tabs are kept** in `~/.skein/ui-state.json`, so they're the same in any browser.
+- **Drafts, pins, tabs, projects and archived chats are kept** in `~/.skein/ui-state.json`, so they're
+  the same in any browser.
 - **Long pastes** (a log, a big file) become an attachment instead of filling the box.
 - **Code blocks** have a Wrap button for long lines (it applies to every block and is remembered).
 - **Drag the edge of the chat list** to make it wider or narrower; double-click the edge to reset.
@@ -298,6 +315,32 @@ A task asked for from your phone reports back to the same chat. Nobody is watchi
 so anything that would need your OK (a command that changes something, a file write) is skipped and
 listed in the result instead. If your computer was asleep, a task that was due in the last 6 hours
 runs when it wakes; older ones are noted as missed. You can pause, edit, run now or delete each task.
+
+**Daily summary.** In **Scheduled**, press **Add a daily summary** and pick a time (and where it
+goes). You get a short note on the chats you had, scheduled tasks that ran or failed, helper jobs,
+what Claude cost and anything that needs you (a failed task, a spending limit, someone asking to
+talk to Skein on Telegram). Skein writes it from its own records, so it's free and uses no AI model.
+
+## Billing: what it costs
+
+Open **More → Billing** (or click the cost in the status bar). It shows:
+
+- what Claude has cost you **today, this week, this month** (with where the month is heading at
+  this pace) and **all time**;
+- a **chart of each day** of the last 30 (hover a bar for the amount, or open it as a table);
+- the **chats that cost the most**, and the split by place (the app, Telegram, scheduled tasks,
+  learning in the background) and by model;
+- **helper jobs** this month (Claude Code, Codex and the rest bill your own subscriptions, so they're
+  counted, not priced).
+
+**Monthly limit.** Set an amount in dollars. Skein warns you once at 80%, and before every request to
+Claude it checks that the request won't take the month over the limit; if it would, it stops and says
+so (this matters most for scheduled tasks that run while you're away). Raise or remove the limit on
+the same page. Local models are free and never count.
+
+Costs are worked out from Anthropic's list prices and kept in `~/.skein/spending.jsonl`; your
+Anthropic bill is the final word. To add credit or see invoices, use
+[Billing in the Anthropic Console](https://console.anthropic.com/settings/billing).
 
 ## The team: Skein leads other AI agents
 
@@ -493,6 +536,7 @@ Optional settings go in `~/.skein/config.json` (move the whole folder with `SKEI
   "web_tools": true,
   "personality": "concise",
   "phone_access": false,
+  "monthly_limit": 20,
   "disabled_tools": ["team"],
   "quick_commands": {"standup": "Summarise what I worked on yesterday from my git commits"},
   "learning_reviews": true,
@@ -513,11 +557,13 @@ to pick its model), and `command` points at the tool if it isn't on your PATH. `
 takes the groups `plan`, `shell`, `files`, `web`, `memory`, `skills`, `team`, `schedule` and `recall`.
 `review_every` is how many messages (or tool calls) pass between background learning reviews.
 `voice_model` picks the faster-whisper model (`tiny`, `base`, `small`, `medium`, `large-v3`).
+`monthly_limit` is the most Claude may cost in a month, in US dollars (0 means no limit).
 `phone_access` turns on the phone app (Connections does this for you); phones use the app's port + 1
 (8643 by default).
 
 Other files in `~/.skein/`: `SOUL.md` (your instructions for Skein), `gateway.json` (bot tokens and
-who's allowed), `schedules.json` (scheduled tasks) and `phones.json` (paired phones).
+who's allowed), `schedules.json` (scheduled tasks), `phones.json` (paired phones) and
+`spending.jsonl` (what each Claude request cost, for the Billing page).
 
 `SKEIN_PROVIDER` and `SKEIN_MODEL` override the provider and model; `OLLAMA_HOST` points Skein at an
 Ollama server on another address. Other fields are in `skein/config.py`.
@@ -542,6 +588,10 @@ pytest
 ```
 
 The tests use a scripted fake client, so they need no API key.
+
+The website is in `site/`. `.github/workflows/pages.yml` publishes it to GitHub Pages whenever it
+(or a screenshot in `docs/`) changes on `main`; in the repository's **Settings → Pages**, set
+**Source** to **GitHub Actions** once.
 
 ## Roadmap
 

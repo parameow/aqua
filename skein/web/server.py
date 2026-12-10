@@ -14,6 +14,8 @@ listener with its own rules: see phone.py.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import datetime
 import dataclasses
 import hashlib
@@ -33,7 +35,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .. import __version__, team
-from .. import doctor, own_model, starter_skills, training
+from .. import billing, doctor, documents, own_model, starter_skills, training
 from ..background import RESERVED_COMMANDS, Background
 from ..config import SOUL_LIMIT, Config
 from ..gateway.store import PLATFORMS
@@ -52,11 +54,11 @@ STATIC = Path(__file__).parent / "static"
 # price: US dollars per million tokens [input, output, cache read, cache write].
 CLAUDE_MODELS = [
     {"name": "claude-opus-5-5", "label": "Opus 5.5", "note": "Most capable",
-     "price": [4, 20, 0.2, 5], "context": 1_000_000},
+     "price": billing.PRICES["claude-opus-5-5"], "context": 1_000_000},
     {"name": "claude-sonnet-5-5", "label": "Sonnet 5.5", "note": "Fast and capable, costs less",
-     "price": [2, 10, 0.1, 2.5], "context": 1_000_000},
+     "price": billing.PRICES["claude-sonnet-5-5"], "context": 1_000_000},
     {"name": "claude-haiku-5-5", "label": "Haiku 5.5", "note": "Fastest, lowest cost",
-     "price": [0.1, 0.5, 0.01, 0.125], "context": 1_000_000},
+     "price": billing.PRICES["claude-haiku-5-5"], "context": 1_000_000},
 ]
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 MAX_IMAGES = 8
@@ -69,7 +71,8 @@ OPENABLE = {
     ".webp", ".svg", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".mp3", ".mp4", ".wav", ".log",
 }
 # What the page may keep in ~/.skein/ui-state.json (instead of one browser's storage).
-UI_KEYS = {"pins": list, "tabs": list, "drafts": dict, "recent_folders": list}
+UI_KEYS = {"pins": list, "tabs": list, "drafts": dict, "recent_folders": list,
+           "archived": list, "projects": dict}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MAX_DIR_ENTRIES = 500
 DEFAULT_PORT = 8642
@@ -377,14 +380,21 @@ class App:
         self.config.save_overrides({"ui_cwd": str(folder)})
         return folder
 
-    def retry(self, text: str | None = None) -> None:
-        """Run the latest user message again, optionally edited, dropping what came after it."""
+    def retry(self, text: str | None = None, index: int | None = None) -> None:
+        """Run a message of yours again (the latest, or the one at index), optionally edited,
+        dropping everything that came after it."""
         with self._lock:
             if self.running:
                 raise Busy()
             messages = self.agent.session.messages
-            idx = next((i for i in range(len(messages) - 1, -1, -1)
-                        if messages[i].get("role") == "user" and user_text(messages[i].get("content")) is not None), None)
+            if index is None:
+                idx = next((i for i in range(len(messages) - 1, -1, -1)
+                            if messages[i].get("role") == "user" and user_text(messages[i].get("content")) is not None), None)
+            elif 0 <= index < len(messages) and messages[index].get("role") == "user" \
+                    and user_text(messages[index].get("content")) is not None:
+                idx = index
+            else:
+                raise ValueError("That message can't be edited")
             if idx is None:
                 raise ValueError("There's no message to retry yet")
             content = messages[idx]["content"]
@@ -487,7 +497,10 @@ class App:
         if not data:
             return
         changed = False
-        for key in ("pins", "tabs"):
+        if session_id in data.get("projects", {}):
+            del data["projects"][session_id]
+            changed = True
+        for key in ("pins", "tabs", "archived"):
             if session_id in data.get(key, []):
                 data[key] = [x for x in data[key] if x != session_id]
                 changed = True
@@ -614,6 +627,11 @@ class App:
             allowed["approvals"] = updates["approvals"]
         if isinstance(updates.get("show_thinking"), bool):
             allowed["show_thinking"] = updates["show_thinking"]
+        if "monthly_limit" in updates:
+            limit = updates["monthly_limit"]
+            if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not 0 <= limit <= 100_000:
+                raise ValueError("The monthly limit must be an amount from 0 (no limit) to 100000 dollars")
+            allowed["monthly_limit"] = round(float(limit), 2)
         if isinstance(updates.get("learning_reviews"), bool):
             allowed["learning_reviews"] = updates["learning_reviews"]
         if "personality" in updates:
@@ -686,6 +704,22 @@ class App:
         else:
             raise ValueError("Unknown phone action.")
         return self.phone_state()
+
+    def billing_state(self) -> dict:
+        def title_of(sid: str) -> str:
+            if sid == self.agent.session.id:
+                return self.agent.session.title
+            try:
+                data = json.loads(Session.file_for(self.config, sid).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return ""
+            return data.get("title") or ""
+
+        out = billing.summary(self.config, title_of)
+        labels = {m["name"]: m["label"] for m in CLAUDE_MODELS}
+        for m in out["models"]:
+            m["label"] = labels.get(m["key"], m["key"])
+        return out
 
     def gateway_state(self) -> dict:
         from .. import voice
@@ -835,11 +869,17 @@ class App:
                     raise ValueError("No such scheduled task")
                 changes = {"name": " ".join(str(body.get("name") or job["name"]).split())[:80],
                            "prompt": str(body.get("prompt") or "").strip()[:4000], "deliver": deliver}
+                if job.get("kind") == "summary":
+                    changes["prompt"] = job["prompt"]
                 if str(body.get("when") or "").strip() != job["when"]:
                     changes["when"] = str(body.get("when") or "")
                 store.update(job_id, **changes)
             else:
-                store.add(str(body.get("name") or ""), str(body.get("prompt") or ""), str(body.get("when") or ""), deliver)
+                kind = str(body.get("kind") or "")
+                if kind not in ("", "summary"):
+                    raise ValueError("unknown kind of scheduled task")
+                store.add(str(body.get("name") or ""), str(body.get("prompt") or ""), str(body.get("when") or ""),
+                          deliver, kind=kind)
         elif action == "delete":
             if not store.delete(job_id):
                 raise ValueError("No such scheduled task")
@@ -893,6 +933,7 @@ class App:
                 "approvals": cfg.approvals,
                 "show_thinking": cfg.show_thinking,
                 "learning_reviews": cfg.learning_reviews,
+                "monthly_limit": billing.limit_of(cfg),
                 "effort": cfg.effort,
                 "web_tools": cfg.web_tools,
                 "ollama_host": cfg.ollama_host,
@@ -1181,6 +1222,8 @@ def make_handler(app: App, token: str, port: int, for_phones: bool = False):
                     return self._json(app.gateway_state())
                 if url.path == "/api/schedules":
                     return self._json(app.schedules_state())
+                if url.path == "/api/billing":
+                    return self._json(app.billing_state())
                 if url.path == "/api/doctor":
                     return self._json({"checks": doctor.as_dicts(doctor.run(app.config))})
                 if url.path == "/api/model":
@@ -1215,7 +1258,7 @@ def make_handler(app: App, token: str, port: int, for_phones: bool = False):
                 except ValueError as e:
                     return self._error(400, str(e))
             try:
-                body = self._body(MAX_CHAT_BODY if url.path == "/api/chat" else 1_000_000)
+                body = self._body(MAX_CHAT_BODY if url.path in ("/api/chat", "/api/extract") else 1_000_000)
             except ValueError as e:
                 return self._error(413 if "too large" in str(e) else 400, str(e))
             try:
@@ -1347,9 +1390,19 @@ def make_handler(app: App, token: str, port: int, for_phones: bool = False):
             if path == "/api/cwd":
                 folder = app.set_cwd(str(body.get("path") or ""))
                 return self._json({"ok": True, "cwd": str(folder), "cwd_display": display_path(folder)})
+            if path == "/api/extract":
+                name = str(body.get("name") or "")
+                try:
+                    data = base64.b64decode(str(body.get("data") or ""), validate=True)
+                except (binascii.Error, ValueError):
+                    raise ValueError("The file didn't arrive in one piece") from None
+                text = documents.extract(name, data)
+                return self._json({"text": text, "kind": documents.KINDS[documents.extension(name)]})
             if path == "/api/retry":
-                text = body.get("text")
-                app.retry(None if text is None else str(text))
+                text, index = body.get("text"), body.get("index")
+                if index is not None and (isinstance(index, bool) or not isinstance(index, int)):
+                    raise ValueError("index must be a message number")
+                app.retry(None if text is None else str(text), index)
                 return self._json({"ok": True})
             if path == "/api/memory/edit":
                 target = body.get("target")

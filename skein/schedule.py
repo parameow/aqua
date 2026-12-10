@@ -23,6 +23,7 @@ DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
 MIN_INTERVAL = 5 * 60
 CATCH_UP = 6 * 3600  # a run missed while Skein was closed still happens if it's this recent
 MAX_JOBS = 100
+SUMMARY_PROMPT = "What ran, what it cost and what needs you, from Skein's own records (no model, so it's free)."
 
 _TIME = r"(?:(noon|midday|midnight)|(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?)"
 _UNITS = {"m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60, "h": 3600, "hr": 3600, "hrs": 3600,
@@ -208,9 +209,15 @@ class ScheduleStore:
         return next((j for j in self.list() if j.get("id") == job_id), None)
 
     def add(self, name: str, prompt: str, when: str, deliver: str = "app",
-            now: dt.datetime | None = None) -> dict:
+            now: dt.datetime | None = None, kind: str = "") -> dict:
+        """kind "summary" is the daily summary (see digest.py): Skein writes it from its own
+        records, without asking a model, so its prompt is only a description."""
         name = " ".join(str(name or "").split())[:80]
         prompt = str(prompt or "").strip()[:4000]
+        if kind == "summary":
+            name, prompt = name or "Daily summary", prompt or SUMMARY_PROMPT
+        elif kind:
+            raise ValueError("unknown kind of scheduled task")
         if not prompt:
             raise ValueError("Say what Skein should do.")
         now = now or dt.datetime.now()
@@ -222,6 +229,7 @@ class ScheduleStore:
             "created": now.replace(microsecond=0).isoformat(),
             "next_run": first.isoformat() if first else None,
             "last_run": None, "last_status": "", "last_session": "", "runs": 0,
+            **({"kind": kind} if kind else {}),
         }
         with self._lock:
             jobs = self._read()
