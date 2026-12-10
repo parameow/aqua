@@ -4,7 +4,7 @@
    ~/.aqua/brand/ (next to brand.js, logo.svg and favicon.png). You only need
    the variables you want to change, for example:
 
-     :root { --brand: #7c5cff; --brand-ink: #ffffff; }
+     :root { --brand: #e0662f; --brand-ink: #ffffff; }
 
    Anything you leave out keeps aqua's default. Tints, shadows and hover states
    are mixed from these colours, so they follow your brand automatically. */

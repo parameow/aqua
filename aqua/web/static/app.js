@@ -159,7 +159,7 @@
       const old = btn.innerHTML;
       btn.classList.add("ok");
       btn.innerHTML = icon("check") + (label ? "<span>Copied</span>" : "");
-      setTimeout(() => { btn.classList.remove("ok"); btn.innerHTML = old; }, 1400);
+      setTimeout(() => { btn.classList.remove("ok"); btn.innerHTML = old; }, 1800);
     } else toast("Copied.");
   }
 
@@ -178,13 +178,24 @@
   // =====================================================================
   // Rendering the conversation
   // =====================================================================
+  // Cards rise in once, the first time they appear; a repaint never replays it.
+  // History shown on load or when switching chats stands still.
+  const entered = new Set();
+  let enterQuiet = true;
+  function enter(key) {
+    if (entered.has(key)) return "";
+    entered.add(key);
+    return enterQuiet ? "" : " enter";
+  }
+
   function welcome() {
     const hour = new Date().getHours();
     const hello = hour < 5 ? "Up late?" : hour < 12 ? "Good morning." : hour < 18 ? "Good afternoon." : "Good evening.";
     const icons = ["folder", "search", "bulb", "book"];
     const sugg = (BRAND.suggestions || []).map((s, n) =>
       `<button class="suggestion" type="button" data-n="${n}"><span class="sicon">${icon(P[s.icon] ? s.icon : icons[n % icons.length])}</span><strong>${esc(s.title)}</strong><span>${esc(s.text)}</span></button>`).join("");
-    return `<section class="welcome turn-in">
+    const fresh = !thread.querySelector(".welcome");
+    return `<section class="welcome${fresh ? " enter" : ""}">
       <div class="hero" aria-hidden="true">
         <svg viewBox="0 96 800 204" preserveAspectRatio="xMidYMax slice">
           <defs>
@@ -198,7 +209,7 @@
           <path d="M0 222 C90 204 170 206 260 220 S440 238 540 222 S700 202 800 214 V300 H0Z" fill="url(#wa)" opacity=".55"/>
           <path d="M0 246 C110 230 200 236 300 248 S480 262 580 246 S720 230 800 240 V300 H0Z" fill="url(#wb)" opacity=".85"/>
           <path d="M0 272 C120 260 230 264 330 274 S520 286 620 272 S740 262 800 268 V300 H0Z" fill="url(#wc)"/>
-          <g transform="translate(373 112) scale(.86)"><g class="drop">
+          <g transform="translate(377 140) scale(.72)"><g class="drop">
             <path d="M32 3C32 3 11 27.5 11 41.5a21 21 0 0 0 42 0C53 27.5 32 3 32 3Z" fill="url(#wa)"/>
             <path class="fold" d="M12.5 46c6-4.5 12.5-4.5 19.5 0s13.5 4.5 19.5 0c-1.6 9.6-9.7 16.5-19.5 16.5S14.1 55.6 12.5 46Z"/>
             <path d="M20.5 36.5c.8-5.5 4.3-11 8-15.8" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="3.2" stroke-linecap="round"/>
@@ -206,13 +217,11 @@
         </svg>
       </div>
       <h2>${esc(hello)} <span>${esc(BRAND.prompt || "What should we get done?")}</span></h2>
-      <p class="lead">${esc(BRAND.tagline || "")} It can run commands, work with your files and remember what matters to you.</p>
+      <p class="lead">${esc(BRAND.tagline || "")} It runs commands and edits files in the folder you choose, and remembers what you ask it to.</p>
       <div class="suggest">${sugg}</div>
       <div class="welcome-foot">
         <span>${icon("folder")} Working in <code>${esc(S.cwd_display || "~")}</code></span>
-        <span><kbd>${MOD} K</kbd> commands</span>
-        <span><kbd>/</kbd> quick actions</span>
-        <span><kbd>@</kbd> ask a helper</span>
+        <span><kbd>${MOD} K</kbd> search chats and commands</span>
       </div>
     </section>`;
   }
@@ -249,7 +258,7 @@
         : `<div class="tool-body"><div class="tb-head"><span>${esc(m.helper_name || h.name)}'s answer</span><button class="copy" type="button" data-copy-out>${icon("copy")}<span>Copy</span></button></div><div class="answer md">${md(item.output)}</div></div>`;
     }
     const open = isOpen(item._key, item.status === "done");
-    return `<details class="tool delegate who-${esc(m.helper || "x")} ${cls} tool-enter" data-key="${item._key}"${open ? " open" : ""}>
+    return `<details class="tool delegate who-${esc(m.helper || "x")} ${cls}${enter(item._key)}" data-key="${item._key}"${open ? " open" : ""}>
       <summary><span class="who">${esc(h.letter)}</span>
         <span class="d-main"><span class="d-line"><span class="d-name">${esc(m.helper_name || h.name)}</span>${m.maker || h.maker ? `<span class="badge">${esc(m.maker || h.maker)}</span>` : ""}${mode}</span>
           <span class="d-task">${esc(m.task || item.summary)}</span>${folder}</span>
@@ -272,7 +281,7 @@
       body = outputBlock(item);
     }
     const open = isOpen(item._key, false);
-    return `<details class="tool ${cls} tool-enter" data-key="${item._key}"${open ? " open" : ""}>
+    return `<details class="tool ${cls}${enter(item._key)}" data-key="${item._key}"${open ? " open" : ""}>
       <summary><span class="ticon">${icon(ic)}</span><span class="verb">${esc(running ? verbIng : verb)}</span><span class="arg" title="${esc(item.summary)}">${esc(item.summary)}</span>${extra}${timeBadge(item)}${running || item.status === "error" ? statusPill(item) : ""}${body ? icon("chev").replace("<svg", '<svg class="chev"') : ""}</summary>
       ${body ? `<div class="tool-body">${body}</div>` : ""}</details>`;
   }
@@ -328,7 +337,7 @@
     } else {
       body = `<pre class="cmd">${esc(a.description)}</pre>`;
     }
-    return `<div class="approve turn-in" data-approval="${esc(a.id)}">
+    return `<div class="approve${enter("a" + a.id)}" data-approval="${esc(a.id)}">
       <div class="approve-head"><span class="ticon">${icon("shield")}</span><span>${esc(BRAND.name)} wants to do this</span><small>Press Y, A or N</small></div>
       ${body}
       <div class="actions">
@@ -348,6 +357,7 @@
     const approvals = S.approvals || [];
     if (!items.length && !S.running && !approvals.length && !lastError) {
       thread.innerHTML = welcome();
+      enterQuiet = false;
       return;
     }
     let n = 0;
@@ -384,13 +394,14 @@
     html += approvals.map(approvalHTML).join("");
     const last = items[items.length - 1];
     const busy = last && ((last.kind === "assistant" && last.live && (last.text || last.thinking)) || (last.kind === "tool" && last.status === "pending"));
-    if (S.running && !approvals.length && !busy) html += '<div class="typing" aria-label="Working"><i></i><i></i><i></i></div>';
+    if (S.running && !approvals.length && !busy) html += '<div class="typing" role="status"><span class="spinner" aria-hidden="true"></span>Working…</div>';
     if (lastError) {
-      html += `<div class="error-card"><div><strong>Something went wrong.</strong> ${esc(lastError)}</div>
+      html += `<div class="error-card"><div><strong>The reply stopped with an error.</strong> ${esc(lastError)}</div>
         ${lastUser >= 0 && !S.running ? `<div class="actions"><button class="btn small" type="button" data-act="retry">${icon("retry")}Try again</button></div>` : ""}</div>`;
     }
     const stick = nearBottom();
     thread.innerHTML = html;
+    enterQuiet = false;
     markCursor();
     if (stick) toBottom(true);
     if (editing >= 0) {
@@ -544,6 +555,8 @@
       }
     } else {
       openState.clear();
+      entered.clear();
+      enterQuiet = true;
       editing = -1;
     }
     S = next;
@@ -1727,7 +1740,7 @@
       try { t = await api("/api/team"); } catch (e) { body.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
       if (panel !== "team") return;
       const ready = t.helpers.filter((h) => h.installed).length;
-      body.innerHTML = `<p class="sub">${esc(BRAND.name)} leads, and these AI agents do the heavy lifting. Ask for something big, like <em>"have Claude build it and ChatGPT review it"</em>, and ${esc(BRAND.name)} splits up the work, hands it out and checks the results. Each one runs on this computer with your own account at that company.</p>`
+      body.innerHTML = `<p class="sub">${esc(BRAND.name)} plans the work and these AI agents do it. Ask for something big, like <em>"have Claude build it and ChatGPT review it"</em>, and ${esc(BRAND.name)} splits up the work, hands it out and checks the results. Each one runs on this computer with your own account at that company.</p>`
         + t.helpers.map((h) => helperCard(h, t.can_open_windows)).join("")
         + `<p class="fine">${ready ? `${ready} of ${t.helpers.length} ready.` : "None installed yet."} ${esc(BRAND.name)} asks you before a helper changes any files. New helpers join from your next new chat.</p>`
         + `<div class="actions"><button class="btn ghost" type="button" data-team-refresh>${icon("retry")}Check again</button></div>`;

@@ -88,7 +88,7 @@ these files in `~/.aqua/brand/` (on Windows, `%USERPROFILE%\.aqua\brand\`) and r
 
 | File | What it changes |
 |---|---|
-| `brand.css` | Colours and fonts. Set only the variables you want from [`aqua/web/static/brand.css`](aqua/web/static/brand.css), e.g. `:root { --brand: #7c5cff; --brand-ink: #fff; }`. Tints, shadows and hover colours are mixed from them, and anything you leave out keeps aqua's default in both light and dark |
+| `brand.css` | Colours and fonts. Set only the variables you want from [`aqua/web/static/brand.css`](aqua/web/static/brand.css), e.g. `:root { --brand: #e0662f; --brand-ink: #fff; }`. Tints, shadows and hover colours are mixed from them, and anything you leave out keeps aqua's default in both light and dark |
 | `brand.js` | Name, tagline, input placeholder and the four starter suggestions (`window.BRAND = {...}`) |
 | `logo.svg` | The logo in the sidebar and next to replies |
 | `favicon.png` | The browser tab icon |
