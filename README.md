@@ -25,15 +25,20 @@ command. Then it asks how Skein should run:
 It also puts a **Skein** shortcut on your desktop and in the Start menu, and opens the app when it
 finishes. Run the same line again to update Skein or switch.
 
-### Used it when it was called aqua?
+### macOS
 
-Skein used to be called aqua. On Windows, run the install line above again: it closes the old
-version, removes its program files and shortcuts, and moves your memory, skills and chats from
-`%USERPROFILE%\.aqua` to `%USERPROFILE%\.skein`. On macOS and Linux, `skein` moves `~/.aqua` to
-`~/.skein` the first time it starts. Settings the app window kept in your browser carry over too,
-and the old `AQUA_HOME`, `AQUA_PROVIDER` and `AQUA_MODEL` variables still work.
+Open Terminal (press Cmd+Space, type `terminal`, press Enter), paste this line and press Enter:
 
-### macOS and Linux
+```bash
+curl -fsSL https://raw.githubusercontent.com/parameow/skein/main/install.sh | bash
+```
+
+It does the same as on Windows: installs Python if you don't have it, sets up Skein in `~/skein`,
+adds the `skein` command, asks whether to use Ollama (free, on your Mac) or Claude, and puts a
+**Skein** app in your Applications folder. Opening it starts Skein in a small Terminal window
+(close that window to quit) and opens the app in your browser. Run the same line again to update.
+
+### Linux (or by hand on a Mac)
 
 Requires Python 3.10+.
 
@@ -47,11 +52,19 @@ To use Claude, sign in to the Anthropic API with `ant auth login`, or set `ANTHR
 To run free on your own machine instead, install [Ollama](https://ollama.com), run
 `ollama pull qwen3:8b`, and start Skein with `skein --ollama`.
 
+### Used it when it was called aqua?
+
+Skein used to be called aqua. On Windows, run the install line above again: it closes the old
+version, removes its program files and shortcuts, and moves your memory, skills and chats from
+`%USERPROFILE%\.aqua` to `%USERPROFILE%\.skein`. On a Mac or Linux, Skein moves `~/.aqua` to
+`~/.skein` the first time it starts. Settings the app window kept in your browser carry over too,
+and the old `AQUA_HOME`, `AQUA_PROVIDER` and `AQUA_MODEL` variables still work.
+
 ## The app
 
 ![The Skein app](docs/app.png)
 
-Double-click the **Skein** shortcut, or run `skein ui`. The app opens in your web browser and runs
+Double-click the **Skein** shortcut (on a Mac, open **Skein** from Applications), or run `skein ui`. The app opens in your web browser and runs
 entirely on your computer (at `http://127.0.0.1:8642`; nothing is put on the internet). A small
 minimized window keeps it running: close that window to quit.
 
