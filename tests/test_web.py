@@ -118,6 +118,33 @@ def test_app_window_assets(web):
     assert html.index('href="app.css"') < html.index('href="brand.css"')  # the brand wins ties
 
 
+def test_console_layout(web):
+    """The window is a console: icon rail, chat list, tabs over the work, a status bar, panels as tabs."""
+    import re
+
+    client, _, _ = web
+    html = client.call("GET", "/", token=None)[2].decode()
+    ids = set(re.findall(r'id="([^"]+)"', html))
+    # Every element the script looks up by id is still on the page.
+    js = client.call("GET", "/app.js", token=None)[2].decode()
+    wanted = set(re.findall(r'\$\("([A-Za-z]+)"\)', js))
+    made_by_script = {"setAsk", "setThink", "setWeb", "setNotify"}  # settings switches, built from a list
+    missing = {i for i in wanted - ids - made_by_script if f'id="{i}"' not in js}
+    assert not missing, missing
+    for part in ('class="rail"', 'class="tabbar"', 'id="statusBar"', 'id="chatTab"', 'id="panelTab"'):
+        assert part in html, part
+    # Panels open inside the work area (as a tab), not over the whole window.
+    main = html.split('<main class="main"', 1)[1].split("</main>", 1)[0]
+    assert 'id="panel"' in main
+    # The model, folder and safety switches live in the status bar.
+    bar = html.split('id="statusBar"', 1)[1].split("</footer>", 1)[0]
+    for i in ("modelPill", "folderPill", "safetyPill", "usagePill"):
+        assert f'id="{i}"' in bar, i
+    # Dark unless the person picked light or "system".
+    theme = client.call("GET", "/theme.js", token=None)[2].decode()
+    assert 'dataset.theme = "dark"' in theme and '"system"' in theme
+
+
 def test_partial_brand_keeps_working(web):
     """A brand.css that only sets --brand still has every other colour, in light and dark."""
     from pathlib import Path

@@ -39,6 +39,7 @@
     back: '<path d="M15 6l-6 6 6 6"/>',
     chev: '<path d="m9 6 6 6-6 6"/>',
     chevDown: '<path d="m6 9 6 6 6-6"/>',
+    sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
     team: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.5 14.3c2.6-.4 4.4 1.2 5 4.2"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
     retry: '<path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/>',
@@ -193,35 +194,47 @@
     const hello = hour < 5 ? "Up late?" : hour < 12 ? "Good morning." : hour < 18 ? "Good afternoon." : "Good evening.";
     const icons = ["folder", "search", "bulb", "book"];
     const sugg = (BRAND.suggestions || []).map((s, n) =>
-      `<button class="suggestion" type="button" data-n="${n}"><span class="sicon">${icon(P[s.icon] ? s.icon : icons[n % icons.length])}</span><strong>${esc(s.title)}</strong><span>${esc(s.text)}</span></button>`).join("");
+      `<button class="suggestion" type="button" data-n="${n}" title="${esc(s.text)}"><span class="sicon">${icon(P[s.icon] ? s.icon : icons[n % icons.length])}</span><strong>${esc(s.title)}</strong><span class="sdesc">${esc(s.text)}</span></button>`).join("");
+    const recent = (S.sessions || []).slice(0, 6).map((r) =>
+      `<button class="start-row" type="button" data-open="${esc(r.id)}" title="${esc(r.snippet || r.title)}">${icon("chat")}<span>${esc(r.title)}</span><span class="meta">${esc(dayGroup(r.updated || 0))}</span></button>`).join("");
     const fresh = !thread.querySelector(".welcome");
+    const key = (k, what) => `<dt><kbd>${k}</kbd></dt><dd>${what}</dd>`;
     return `<section class="welcome${fresh ? " enter" : ""}">
-      <div class="hero" aria-hidden="true">
-        <svg viewBox="0 96 800 204" preserveAspectRatio="xMidYMax slice">
-          <defs>
-            <linearGradient id="wa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sa0"/><stop offset="1" class="sa1"/></linearGradient>
-            <linearGradient id="wb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sb0"/><stop offset="1" class="sb1"/></linearGradient>
-            <linearGradient id="wc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sc0"/><stop offset="1" class="sc1"/></linearGradient>
-          </defs>
-          <ellipse class="ring" cx="400" cy="214" rx="120" ry="26" stroke-width="2.5"/>
-          <ellipse class="ring r2" cx="400" cy="214" rx="120" ry="26" stroke-width="2.5"/>
-          <ellipse class="ring r3" cx="400" cy="214" rx="120" ry="26" stroke-width="2.5"/>
-          <path d="M0 222 C90 204 170 206 260 220 S440 238 540 222 S700 202 800 214 V300 H0Z" fill="url(#wa)" opacity=".55"/>
-          <path d="M0 246 C110 230 200 236 300 248 S480 262 580 246 S720 230 800 240 V300 H0Z" fill="url(#wb)" opacity=".85"/>
-          <path d="M0 272 C120 260 230 264 330 274 S520 286 620 272 S740 262 800 268 V300 H0Z" fill="url(#wc)"/>
-          <g transform="translate(377 140) scale(.72)"><g class="drop">
+      <header class="start-head">
+        <svg class="start-mark" viewBox="0 0 76 76" aria-hidden="true">
+          <defs><linearGradient id="wa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sa0"/><stop offset="1" class="sa1"/></linearGradient></defs>
+          <ellipse class="ring" cx="38" cy="60" rx="22" ry="6"/>
+          <ellipse class="ring r2" cx="38" cy="60" rx="22" ry="6"/>
+          <ellipse class="ring r3" cx="38" cy="60" rx="22" ry="6"/>
+          <g transform="translate(18 2) scale(.62)"><g class="drop">
             <path d="M32 3C32 3 11 27.5 11 41.5a21 21 0 0 0 42 0C53 27.5 32 3 32 3Z" fill="url(#wa)"/>
             <path class="fold" d="M12.5 46c6-4.5 12.5-4.5 19.5 0s13.5 4.5 19.5 0c-1.6 9.6-9.7 16.5-19.5 16.5S14.1 55.6 12.5 46Z"/>
             <path d="M20.5 36.5c.8-5.5 4.3-11 8-15.8" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="3.2" stroke-linecap="round"/>
           </g></g>
         </svg>
-      </div>
-      <h2>${esc(hello)} <span>${esc(BRAND.prompt || "What should we get done?")}</span></h2>
-      <p class="lead">${esc(BRAND.tagline || "")} It runs commands and edits files in the folder you choose, and remembers what you ask it to.</p>
-      <div class="suggest">${sugg}</div>
-      <div class="welcome-foot">
-        <span>${icon("folder")} Working in <code>${esc(S.cwd_display || "~")}</code></span>
-        <span><kbd>${MOD} K</kbd> search chats and commands</span>
+        <div>
+          <h2>${esc(hello)} <span>${esc(BRAND.prompt || "What should we get done?")}</span></h2>
+          <p class="lead">${esc(BRAND.tagline || "")} It runs commands and edits files in the folder you choose, and remembers what you ask it to.</p>
+        </div>
+      </header>
+      <div class="start-cols">
+        <div class="start-col">
+          <h3>Try asking</h3>
+          <div class="suggest">${sugg}</div>
+          <h3>Set up</h3>
+          <div class="start-list">
+            <button class="start-row" type="button" data-start="folder">${icon("folder")}<span>Choose the working folder</span><span class="meta mono">${esc(S.cwd_display || "~")}</span></button>
+            <button class="start-row" type="button" data-start="team">${icon("team")}<span>Bring in Claude, ChatGPT and other helpers</span></button>
+            <button class="start-row" type="button" data-start="memory">${icon("bulb")}<span>Tell ${esc(BRAND.name)} about yourself</span></button>
+            <button class="start-row" type="button" data-start="skills">${icon("book")}<span>Teach it a skill</span></button>
+          </div>
+        </div>
+        <div class="start-col recent-col">
+          <h3>Recent</h3>
+          <div class="recent">${recent || '<p class="start-empty">Your chats will show up here.</p>'}</div>
+          <h3>Keyboard</h3>
+          <dl class="keys">${key(`${MOD}&nbsp;K`, "Search chats and commands")}${key("/", "Quick actions")}${key("@", "Ask a helper")}${key(`${MOD}&nbsp;B`, "Show or hide chats")}${key("?", "All shortcuts")}</dl>
+        </div>
       </div>
     </section>`;
   }
@@ -489,13 +502,18 @@
     else if (S.running) t = `Working… · ${base}`;
     else if (doneUnseen) t = `✓ Done · ${base}`;
     document.title = t;
+    // The status bar carries the same news in colour: working, needs you, offline.
+    const [state, text] = offline ? ["off", "Reconnecting…"]
+      : (S.approvals || []).length ? ["ask", "Needs your OK"]
+      : S.running ? ["work", "Working…"] : ["idle", "Ready"];
+    $("statusBar").dataset.state = state;
+    $("stateText").textContent = text;
   }
 
   function renderChrome() {
     const c = S.config;
     $("wordmark").textContent = BRAND.name;
     const local = c.provider === "ollama";
-    $("modelName").textContent = c.model;
     $("modelKind").textContent = local ? "on this PC" : "Claude";
     $("modelPillName").textContent = c.model;
     $("modelPill").title = `Model: ${c.model} (${local ? "runs on this computer" : "Claude, over the internet"}). Click to switch.`;
@@ -503,7 +521,7 @@
     $("folderPill").title = `Working folder: ${S.cwd}. Click to change.`;
     const ask = c.approvals !== "auto";
     const sp = $("safetyPill");
-    sp.className = `tpill ${ask ? "safe-ask" : "safe-auto"}`;
+    sp.className = `sb-item ${ask ? "safe-ask" : "safe-auto"}`;
     $("safetyText").textContent = ask ? "Asks first" : "Acts on its own";
     $("safetyMark").setAttribute("d", ask ? "m9 12 2 2 4-4" : "M12 8v5M12 16.5v.01");
     sp.title = ask
@@ -516,6 +534,7 @@
     $("usageText").textContent = fmtNum(total);
     input.placeholder = BRAND.placeholder || `Message ${BRAND.name}`;
     updateDocTitle();
+    markRail();
   }
 
   function setRunning(on) {
@@ -673,13 +692,14 @@
     } catch { /* not allowed here */ }
   }
 
-  let bannerTimer = 0;
+  let bannerTimer = 0, offline = false;
   function connect() {
     const es = new EventSource(`/api/events?t=${encodeURIComponent(TOKEN)}`);
     let lost = false;
     es.onopen = () => {
       clearTimeout(bannerTimer);
       $("banner").hidden = true;
+      if (offline) { offline = false; updateDocTitle(); }
       if (lost) refresh();
       lost = false;
     };
@@ -689,6 +709,8 @@
       bannerTimer = setTimeout(() => {
         $("bannerText").textContent = `Reconnecting to ${BRAND.name}…`;
         $("banner").hidden = false;
+        offline = true;
+        updateDocTitle();
       }, 900);
       if (es.readyState === EventSource.CLOSED) { es.close(); setTimeout(connect, 2500); }
     };
@@ -855,7 +877,7 @@
     const active = suggest && suggest.kind === kind ? Math.min(suggest.active, list.length - 1) : 0;
     if (!suggest) {
       const el = document.createElement("div");
-      el.className = "menu";
+      el.className = "menu instant";
       el.setAttribute("role", "listbox");
       document.body.appendChild(el);
       el.addEventListener("mousedown", (e) => {
@@ -985,6 +1007,10 @@
     const t = e.target;
     const sug = t.closest(".suggestion");
     if (sug) { const s = BRAND.suggestions[+sug.dataset.n]; if (s) send(s.text); return; }
+    const st = t.closest("[data-start]");
+    if (st) { if (st.dataset.start === "folder") openFolderPicker(); else openPanel(st.dataset.start); return; }
+    const op = t.closest("[data-open]");
+    if (op) { openSession(op.dataset.open); return; }
     const dec = t.closest("[data-decision]");
     if (dec) { decide(dec.closest("[data-approval]"), dec.dataset.decision); return; }
     const cc = t.closest("[data-copy-code]");
@@ -1246,28 +1272,41 @@
   const narrow = () => window.matchMedia("(max-width: 860px)").matches;
   function closeSide() {
     app.classList.remove("side-open");
-    if ($("panel").hidden && !modal) $("scrim").hidden = true;
+    if (($("panel").hidden || !narrow()) && !modal) $("scrim").hidden = true;
+    if (typeof markRail === "function") markRail();
   }
   function toggleSidebar() {
     if (narrow()) {
       if (app.classList.contains("side-open")) closeSide();
       else { app.classList.add("side-open"); $("scrim").hidden = false; }
+      markRail();
       return;
     }
     const collapsed = document.documentElement.dataset.side === "collapsed";
     if (collapsed) delete document.documentElement.dataset.side;
     else document.documentElement.dataset.side = "collapsed";
     store.set("aqua-side", collapsed ? "open" : "collapsed");
+    markRail();
   }
   $("menuBtn").addEventListener("click", toggleSidebar);
   $("collapseBtn").addEventListener("click", toggleSidebar);
   $("expandBtn").addEventListener("click", toggleSidebar);
   $("newChat").addEventListener("click", newChat);
+  $("themeBtn").addEventListener("click", cycleTheme);
+  $("keysBtn").addEventListener("click", () => showShortcuts());
+  // Rail: the chat list button is lit while the list shows; a panel's button while its tab is open.
+  function markRail() {
+    const listShown = narrow() ? app.classList.contains("side-open") : document.documentElement.dataset.side !== "collapsed";
+    $("expandBtn").classList.toggle("active", listShown && !panel);
+    $("expandBtn").setAttribute("aria-pressed", String(listShown));
+    document.querySelectorAll(".rail [data-panel]").forEach((b) => b.classList.toggle("active", b.dataset.panel === panel));
+  }
 
   function getTheme() { return document.documentElement.dataset.theme || "system"; }
   function setTheme(t) {
-    if (t === "light" || t === "dark") { document.documentElement.dataset.theme = t; store.set("aqua-theme", t); }
-    else { delete document.documentElement.dataset.theme; try { localStorage.removeItem("aqua-theme"); } catch { /* blocked */ } }
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+    else { t = "system"; delete document.documentElement.dataset.theme; }
+    store.set("aqua-theme", t);
     if (panel === "settings") renderPanel();
   }
   function cycleTheme() {
@@ -1340,7 +1379,6 @@
       } catch (e) { toast(e.message); }
     });
   }
-  $("modelBadge").addEventListener("click", (e) => openModelMenu(e.currentTarget));
   $("modelPill").addEventListener("click", (e) => openModelMenu(e.currentTarget));
 
   // =====================================================================
@@ -1552,20 +1590,38 @@
     memEdit = null;
     memQuery = "";
     closeModal();
+    closeMenu();
     app.classList.remove("side-open");
     $("panel").hidden = false;
-    $("scrim").hidden = false;
+    $("panel").scrollTop = 0;
+    $("scrim").hidden = !narrow();
+    const [ic, label] = PANEL_TABS[name] || ["book", name];
+    $("panelTabIcon").innerHTML = icon(ic);
+    $("panelTabName").textContent = label;
+    $("panelTab").hidden = false;
+    $("panelTab").classList.add("active");
+    $("chatTab").classList.remove("active");
+    markRail();
     renderPanel();
-    $("panelClose").focus();
+    (narrow() ? $("panelClose") : $("panelTabClose")).focus({ preventScroll: true });
   }
   function closePanel() {
+    const was = panel;
     $("panel").hidden = true;
     if (!modal) $("scrim").hidden = true;
     panel = null;
     app.classList.remove("side-open");
+    $("panelTab").hidden = true;
+    $("chatTab").classList.add("active");
+    markRail();
+    if (was) document.querySelector(`.rail [data-panel="${was}"]`)?.focus({ preventScroll: true });
   }
-  document.querySelectorAll("[data-panel]").forEach((b) => b.addEventListener("click", () => openPanel(b.dataset.panel)));
+  const PANEL_TABS = { team: ["team", "Team"], memory: ["bulb", "Memory"], skills: ["book", "Skills"], settings: ["sliders", "Settings"] };
+  document.querySelectorAll("[data-panel]").forEach((b) => b.addEventListener("click", () => (panel === b.dataset.panel ? closePanel() : openPanel(b.dataset.panel))));
   $("panelClose").addEventListener("click", closePanel);
+  $("panelTabClose").addEventListener("click", (e) => { e.stopPropagation(); closePanel(); });
+  // While a panel is open, the chat tab switches back to the chat instead of renaming it.
+  $("chatTab").addEventListener("click", (e) => { if (panel) { e.stopPropagation(); closePanel(); input.focus(); } }, true);
   $("scrim").addEventListener("click", () => {
     if (modal) { closeModal(); return; }
     closePanel();

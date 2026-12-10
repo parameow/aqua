@@ -25,10 +25,10 @@
   --accent: #ff6b57;
   --accent-ink: #3a0c05;
 
-  --radius: 14px;
+  --radius: 8px;
 
-  /* Light theme: a cool, quiet canvas with white cards floating on it. */
-  --bg: #f3f7f8;                 /* the canvas behind the conversation */
+  /* Light theme: a clear working area inside the deep-sea frame. */
+  --bg: #f6f9fa;                 /* the canvas behind the conversation */
   --raised: #ffffff;             /* cards, the composer, panels */
   --surface: #eaf1f3;            /* subtle fills: code, chips, inputs */
   --surface-2: #dfe9ec;          /* stronger fills, hover */
@@ -40,39 +40,39 @@
   --accent-text: #c03a25;
 }
 
-/* Dark theme: abyssal slate, crisp rather than muddy. */
+/* Dark theme (the default): deep slate with a breath of teal. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0a1015;
-    --raised: #111920;
-    --surface: #16212a;
-    --surface-2: #1d2a34;
-    --line: #23313c;
-    --ink: #e5eef2;
-    --muted: #8b9ba5;
+    --bg: #0d1418;
+    --raised: #121b20;
+    --surface: #162127;
+    --surface-2: #1d2930;
+    --line: #223039;
+    --ink: #e2eaee;
+    --muted: #8d9da6;
     --brand-text: #4fd6e3;
-    --deep: #060b0f;
-    --deep-2: #0f1a21;
-    --deep-ink: #dce8ec;
-    --deep-muted: #7c919b;
-    --accent-soft: #2a1613;
+    --deep: #0a1216;
+    --deep-2: #14202a;
+    --deep-ink: #d3dfe4;
+    --deep-muted: #7f939c;
+    --accent-soft: #2a1714;
     --accent-text: #ff8e7e;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #0a1015;
-  --raised: #111920;
-  --surface: #16212a;
-  --surface-2: #1d2a34;
-  --line: #23313c;
-  --ink: #e5eef2;
-  --muted: #8b9ba5;
+  --bg: #0d1418;
+  --raised: #121b20;
+  --surface: #162127;
+  --surface-2: #1d2930;
+  --line: #223039;
+  --ink: #e2eaee;
+  --muted: #8d9da6;
   --brand-text: #4fd6e3;
-  --deep: #060b0f;
-  --deep-2: #0f1a21;
-  --deep-ink: #dce8ec;
-  --deep-muted: #7c919b;
-  --accent-soft: #2a1613;
+  --deep: #0a1216;
+  --deep-2: #14202a;
+  --deep-ink: #d3dfe4;
+  --deep-muted: #7f939c;
+  --accent-soft: #2a1714;
   --accent-text: #ff8e7e;
 }
