@@ -64,6 +64,10 @@
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
     download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
+    alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/>',
+    dot: '<circle cx="12" cy="12" r="2.2"/>',
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+    stethoscope: '<path d="M6 3v6a4 4 0 0 0 8 0V3"/><path d="M10 13v2a5 5 0 0 0 10 0v-2"/><circle cx="20" cy="11" r="2"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
     chat: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-5 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
@@ -84,6 +88,12 @@
     slash: '<path d="M15 4 9 20"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     plug: '<path d="M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+    ask: '<path d="M9.2 9a3 3 0 1 1 4.1 2.8c-.8.3-1.3 1-1.3 1.9v.3M12 17.5h.01"/><circle cx="12" cy="12" r="9"/>',
+    thumbUp: '<path d="M7 11v9H4v-9zM7 11l4-7c1.4 0 2.3 1.2 2 2.5L12.5 10H18a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 16.8 20H7"/>',
+    thumbDown: '<path d="M7 13V4H4v9zM7 13l4 7c1.4 0 2.3-1.2 2-2.5L12.5 14H18a2 2 0 0 0 2-2.3l-1.2-6A2 2 0 0 0 16.8 4H7"/>',
+    gauge: '<path d="M4 15a8 8 0 1 1 16 0M12 15l4-4"/>',
+    proc: '<path d="M4 6h16v12H4zM8 10l2 2-2 2M12 14h4"/>',
     send: '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/>',
     discord: '<path d="M8 7c-1.5.3-2.8.8-4 1.6C2.7 12 2.4 15.3 2.8 18c1.4 1 2.9 1.7 4.4 2l1-1.8M16 7c1.5.3 2.8.8 4 1.6 1.3 3.4 1.6 6.7 1.2 9.4-1.4 1-2.9 1.7-4.4 2l-1-1.8M7 17.5c3.3 1.3 6.7 1.3 10 0M8 7.5c2.6-.8 5.4-.8 8 0"/><circle cx="9" cy="13" r="1.2"/><circle cx="15" cy="13" r="1.2"/>',
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
@@ -108,6 +118,9 @@
     delegate: ["team", "Asked", "Asking"],
     schedule: ["clock", "Scheduled", "Scheduling"],
     recall: ["search", "Searched past chats for", "Searching past chats for"],
+    todo: ["list", "Checklist", "Updating the checklist"],
+    ask_user: ["ask", "Asked", "Asking"],
+    process: ["proc", "Background job", "Checking a background job"],
   };
   // How a run of finished steps is summed up: [one, many (n)]
   const STEP_WORDS = {
@@ -124,6 +137,7 @@
     web_fetch: ["Read a web page", (n) => `Read ${n} web pages`],
     schedule: ["Scheduled a task", (n) => `Changed ${n} scheduled tasks`],
     recall: ["Searched past chats", (n) => `Searched past chats ${n} times`],
+    process: ["Checked a background job", (n) => `Checked background jobs ${n} times`],
   };
   const HELPERS = [
     { key: "claude", name: "Claude", maker: "Anthropic", letter: "C", note: "Careful coding and big changes" },
@@ -322,8 +336,23 @@
     if (item.undo === "ready" && item.status === "done" && item.id) return `<button class="undo-btn" type="button" data-undo="${esc(item.id)}" title="Put the file back the way it was before this change">${icon("undo")}<span>Undo</span></button>`;
     return "";
   }
+  // The checklist the model keeps for long jobs: its latest state, ticked off as it goes.
+  function todoHTML(item) {
+    const lines = (item.output || "").split("\n");
+    const head = lines[0] && lines[0].startsWith("Checklist:") ? lines.shift().replace("Checklist: ", "") : item.summary;
+    const MARK = { "[x]": "done", "[>]": "now", "[ ]": "todo", "[~]": "dropped" };
+    const rows = lines.map((l) => {
+      const m = /^(\[.\]) (\S+)\. (.*)$/.exec(l);
+      if (!m) return "";
+      const st = MARK[m[1]] || "todo";
+      return `<li class="${st}"><span class="box">${st === "done" ? icon("check") : st === "dropped" ? icon("x") : ""}</span><span>${esc(m[3])}</span></li>`;
+    }).join("");
+    if (!rows || item.status === "error") return "";
+    return `<div class="todo-card${enter(item._key)}"><div class="todo-head">${icon("list")}<span>Plan</span><small>${esc(head)}</small></div><ul>${rows}</ul></div>`;
+  }
   function toolHTML(item) {
     if (item.name === "delegate") return delegateHTML(item);
+    if (item.name === "todo" && item.status !== "pending") { const h = todoHTML(item); if (h) return h; }
     const [ic, verb, verbIng] = TOOLS[item.name] || ["terminal", item.name, item.name];
     const running = item.status === "pending";
     const cls = running ? "running" : item.status === "error" ? "error" : "done";
@@ -352,7 +381,7 @@
     return `<div class="web">${icon("globe")}<span>${esc(verb)} ${esc(item.summary)}</span></div>`;
   }
 
-  const collapsible = (it) => it.kind === "web" || (it.kind === "tool" && it.status === "done" && it.name !== "delegate" && !it.undo);
+  const collapsible = (it) => it.kind === "web" || (it.kind === "tool" && it.status === "done" && !["delegate", "todo", "ask_user"].includes(it.name) && !it.undo);
 
   function groupHTML(run) {
     const counts = new Map();
@@ -398,14 +427,28 @@
     } else {
       body = `<pre class="cmd">${esc(a.description)}</pre>`;
     }
-    return `<div class="approve${enter("a" + a.id)}" data-approval="${esc(a.id)}">
-      <div class="approve-head"><span class="ticon">${icon("shield")}</span><span>${esc(BRAND.name)} wants to do this</span><small>Press Y, A or N</small></div>
+    const danger = a.description.startsWith("⚠ ");
+    if (danger) {
+      const [warn, ...rest] = a.description.slice(2).split("\n");
+      body = `<p class="danger-why">${esc(warn)}</p><pre class="cmd">${esc(rest.join("\n"))}</pre>`;
+    }
+    return `<div class="approve${danger ? " danger" : ""}${enter("a" + a.id)}" data-approval="${esc(a.id)}">
+      <div class="approve-head"><span class="ticon">${icon("shield")}</span><span>${danger ? "Check this one carefully" : `${esc(BRAND.name)} wants to do this`}</span><small>${danger ? "Press Y or N" : "Press Y, A or N"}</small></div>
       ${body}
       <div class="actions">
         <button class="btn primary" type="button" data-decision="allow">Allow <kbd>Y</kbd></button>
-        <button class="btn" type="button" data-decision="always" title="Stop asking until you switch “Asks first” back on, or restart ${esc(BRAND.name)}">Always allow <kbd>A</kbd></button>
+        ${danger ? "" : `<button class="btn" type="button" data-decision="always" title="Stop asking until you switch “Asks first” back on, or restart ${esc(BRAND.name)}">Always allow <kbd>A</kbd></button>`}
         <button class="btn ghost" type="button" data-decision="deny">Don't allow <kbd>N</kbd></button>
       </div></div>`;
+  }
+
+  function questionHTML(q) {
+    const choices = (q.choices || []).map((c, n) => `<button class="btn${n === 0 ? " primary" : ""}" type="button" data-answer="${esc(c)}">${esc(c)}${n === 0 && q.choices.length > 1 ? ' <span class="rec">Recommended</span>' : ""}</button>`).join("");
+    return `<div class="approve question${enter("q" + q.id)}" data-question="${esc(q.id)}">
+      <div class="approve-head"><span class="ticon">${icon("ask")}</span><span>${esc(q.question)}</span></div>
+      ${choices ? `<div class="actions choices">${choices}</div>` : ""}
+      <form class="answer-form" data-answer-form><input type="text" maxlength="2000" placeholder="${choices ? "Or type your own answer…" : "Type your answer…"}" aria-label="Your answer"><button class="btn${choices ? "" : " primary"}" type="submit">Answer</button></form>
+    </div>`;
   }
 
   function lastIndex(items, pred) {
@@ -490,7 +533,13 @@
       } else if (it.kind === "assistant") {
         const live = it.live;
         const canRetry = i === lastAi && i > lastUser && !S.running;
-        const actions = live || !it.text ? "" : `<div class="msg-actions"><button class="act" type="button" data-act="copy-msg" data-idx="${i}">${icon("copy")}<span>Copy</span></button>${canRetry ? `<button class="act" type="button" data-act="retry">${icon("retry")}<span>Retry</span></button>` : ""}</div>`;
+        const next = items.slice(i + 1).find((x) => x.kind === "user" || (x.kind === "assistant" && x.text));
+        const final = !next || next.kind === "user";  // the last words of a turn: the reply to rate
+        const rate = it.local && final && it.msg != null && !(S.running && i === lastAi)
+          ? `<span class="rate" title="Good answers can teach your own model (the cube button on the left)">
+              <button class="act${it.rating === 1 ? " on" : ""}" type="button" data-rate="1" data-msg="${it.msg}" aria-pressed="${it.rating === 1}" aria-label="Good answer">${icon("thumbUp")}</button>
+              <button class="act${it.rating === -1 ? " on" : ""}" type="button" data-rate="-1" data-msg="${it.msg}" aria-pressed="${it.rating === -1}" aria-label="Bad answer">${icon("thumbDown")}</button></span>` : "";
+        const actions = live || !it.text ? "" : `<div class="msg-actions"><button class="act" type="button" data-act="copy-msg" data-idx="${i}">${icon("copy")}<span>Copy</span></button>${canRetry ? `<button class="act" type="button" data-act="retry">${icon("retry")}<span>Retry</span></button>` : ""}${rate}</div>`;
         add("m" + i, `<div class="msg-ai" data-idx="${i}"${live ? " data-live" : ""}><img src="logo.svg" alt=""><div class="msg-body">${thoughtHTML(it)}<div class="md${live && it.text ? " streaming" : ""}">${md(it.text || "")}</div>${actions}</div></div>`);
       } else if (it.kind === "notice") {
         add("n" + i, `<div class="notice">${esc(it.message)}</div>`);
@@ -500,9 +549,11 @@
     });
     flush();
     for (const a of approvals) add("a" + a.id, approvalHTML(a));
+    const questions = S.questions || [];
+    for (const q of questions) add("q" + q.id, questionHTML(q));
     const last = items[items.length - 1];
     const busy = last && ((last.kind === "assistant" && last.live && (last.text || last.thinking)) || (last.kind === "tool" && last.status === "pending"));
-    if (S.running && !approvals.length && !busy) add("typing", '<div class="typing" role="status"><span class="spinner" aria-hidden="true"></span>Working…</div>');
+    if (S.running && !approvals.length && !questions.length && !busy) add("typing", '<div class="typing" role="status"><span class="spinner" aria-hidden="true"></span>Working…</div>');
     if (lastError) {
       add("err", `<div class="error-card"><div><strong>The reply stopped with an error.</strong> ${esc(lastError)}</div>
         ${lastUser >= 0 && !S.running ? `<div class="actions"><button class="btn small" type="button" data-act="retry">${icon("retry")}Try again</button></div>` : ""}</div>`);
@@ -683,6 +734,7 @@
     const base = S.session.title ? `${S.session.title} · ${BRAND.name}` : BRAND.name;
     let t = base;
     if ((S.approvals || []).length) t = `● Needs your OK · ${base}`;
+    else if ((S.questions || []).length) t = `● Has a question · ${base}`;
     else if (S.running) t = `Working… · ${base}`;
     else if (doneUnseen) t = `✓ Done · ${base}`;
     document.title = t;
@@ -905,6 +957,27 @@
       thread.querySelector(`[data-approval="${CSS.escape(ev.id)}"] .btn.primary`)?.focus({ preventScroll: true });
       if (document.hidden) notify(`${BRAND.name} needs your OK`, ev.description.split("\n")[0]);
     },
+    learned(ev) {
+      toast(`${BRAND.name} ${ev.text}.`);
+      if (panel === "memory" || panel === "skills") refresh().then(() => renderPanel());
+    },
+    question(ev) {
+      endLive();
+      S.questions = (S.questions || []).filter((q) => q.id !== ev.id).concat([{ id: ev.id, question: ev.question, choices: ev.choices || [] }]);
+      renderThread();
+      toBottom(true);
+      updateDocTitle();
+      const card = thread.querySelector(`[data-question="${CSS.escape(ev.id)}"]`);
+      (card?.querySelector(".btn.primary[data-answer]") || card?.querySelector("input"))?.focus({ preventScroll: true });
+      if (document.hidden) notify(`${BRAND.name} has a question`, ev.question);
+    },
+    question_answered(ev) {
+      const before = (S.questions || []).length;
+      S.questions = (S.questions || []).filter((q) => q.id !== ev.id);
+      if (before !== S.questions.length) pushNote({ kind: "resolved", ok: !!ev.answer, text: ev.answer ? `You answered: ${ev.answer}` : "No answer" });
+      renderThread();
+      updateDocTitle();
+    },
     approval_resolved(ev) {
       const before = (S.approvals || []).length;
       S.approvals = (S.approvals || []).filter((a) => a.id !== ev.id);
@@ -917,6 +990,19 @@
     },
     settings() { refresh(); },
     gateway() { if (panel === "connections") renderPanel(); },
+    voice_installed(ev) {
+      toast(ev.ok ? "Voice messages are ready. Send your bot a voice note." : `Couldn't set up voice messages. ${ev.message || ""}`, 7000);
+    },
+    model_progress(ev) {
+      if (!modelState) return;
+      modelState.log = [...(modelState.log || []), ev.line].slice(-12);
+      modelState.progress = ev.progress || {};
+      if (panel === "model") paintModelLog();
+    },
+    model_done(ev) {
+      toast(ev.message || (ev.ok ? "Your model is ready." : "Something went wrong."), ev.ok ? 5000 : 9000);
+      if (panel === "model") renderPanel();
+    },
     gateway_request(ev) {
       const where = ev.platform === "discord" ? "Discord" : "Telegram";
       toast(`${ev.name || "Someone"} on ${where} wants to talk to ${BRAND.name}. Open Connections to allow them.`, 7000);
@@ -1160,6 +1246,12 @@
   }
 
   $("composer").addEventListener("submit", (e) => { e.preventDefault(); send(); });
+  thread.addEventListener("submit", (e) => {
+    const f = e.target.closest("[data-answer-form]");
+    if (!f) return;
+    e.preventDefault();
+    answerQuestion(f.closest("[data-question]"), f.querySelector("input").value);
+  });
   input.addEventListener("input", () => {
     autosize(); updateSend(); histIdx = -1; updateSuggest();
     clearTimeout(draftTimer);
@@ -1388,6 +1480,27 @@
     if (d.dataset && d.dataset.key) openState.set(d.dataset.key, !d.open);
   });
 
+  async function answerQuestion(card, answer) {
+    answer = (answer || "").trim();
+    if (!card || !answer || card.dataset.busy) return;
+    card.dataset.busy = "1";
+    card.querySelectorAll("button, input").forEach((b) => { b.disabled = true; });
+    try { await api("/api/answer", { id: card.dataset.question, answer }); }
+    catch (err) { toast(err.message); delete card.dataset.busy; card.querySelectorAll("button, input").forEach((b) => { b.disabled = false; }); }
+  }
+
+  async function rateReply(btn) {
+    const msg = +btn.dataset.msg, want = +btn.dataset.rate;
+    const item = (S.items || []).find((x) => x.kind === "assistant" && x.msg === msg);
+    const value = item && item.rating === want ? 0 : want;
+    try {
+      await api("/api/rate", { session: S.session.id, index: msg, value });
+      if (item) { if (value) item.rating = value; else delete item.rating; }
+      renderThread();
+      if (value === 1 && !store.get("skein-rated-once")) { store.set("skein-rated-once", true); toast("Thanks! Answers you like can teach your own model. See “Your own model” (the cube button on the left).", 5000); }
+    } catch (err) { toast(err.message); }
+  }
+
   async function decide(card, decision) {
     if (!card || card.dataset.busy) return;
     card.dataset.busy = "1";
@@ -1414,6 +1527,10 @@
     if (pic) { openModal({ title: pic.alt || "Picture", cls: "pic-view", body: `<div class="modal-body"><img src="${esc(pic.src)}" alt=""></div>` }); return; }
     const dec = t.closest("[data-decision]");
     if (dec) { decide(dec.closest("[data-approval]"), dec.dataset.decision); return; }
+    const ans = t.closest("[data-answer]");
+    if (ans) { answerQuestion(ans.closest("[data-question]"), ans.dataset.answer); return; }
+    const rt = t.closest("[data-rate]");
+    if (rt) { rateReply(rt); return; }
     if (t.closest("[data-wrap-code]")) {
       const on = !thread.classList.contains("wrap-code");
       thread.classList.toggle("wrap-code", on);
@@ -2226,7 +2343,7 @@
     markRail();
     if (was) document.querySelector(`.rail [data-panel="${was}"]`)?.focus({ preventScroll: true });
   }
-  const PANEL_TABS = { team: ["team", "Team"], memory: ["bulb", "Memory"], skills: ["book", "Skills"], scheduled: ["clock", "Scheduled"], connections: ["plug", "Connections"], settings: ["sliders", "Settings"] };
+  const PANEL_TABS = { team: ["team", "Team"], memory: ["bulb", "Memory"], skills: ["book", "Skills"], scheduled: ["clock", "Scheduled"], connections: ["plug", "Connections"], model: ["cube", "Your model"], settings: ["sliders", "Settings"] };
   document.querySelectorAll("[data-panel]").forEach((b) => b.addEventListener("click", () => (panel === b.dataset.panel ? closePanel() : openPanel(b.dataset.panel))));
   $("panelClose").addEventListener("click", closePanel);
   $("panelTabClose").addEventListener("click", (e) => { e.stopPropagation(); closePanel(); });
@@ -2355,8 +2472,15 @@
       ${g.active ? "" : `<p class="fine note-card">${icon("plug")}<span>Another copy of ${esc(BRAND.name)} is running these connections (<code>skein gateway</code>). Changes here apply there after you restart it.</span></p>`}
       ${waiting}
       ${Object.keys(PLATFORMS).map((p) => platformCard(p, g)).join("")}
+      ${voiceCard(g)}
       <p class="fine">${esc(BRAND.name)} answers while this app (or <code>skein gateway</code>) is running on this computer. Chats from your phone show up in the chat list too. In a chat, send <code>/help</code> to see its commands.</p>`;
     if (keep !== null) { const f = body.querySelector("[data-gw-token] input"); if (f) { f.value = keep; f.focus(); } }
+  }
+  function voiceCard(g) {
+    const state = g.voice ? '<span class="pill ok">Ready</span>' : g.voice_installing ? '<span class="pill">Setting up…</span>' : "";
+    const why = g.voice === "command" ? "Uses the voice command in your settings." : g.voice ? "Speech is turned into text on this computer. Nothing is sent anywhere else." : "Send a voice note to your bot and it reads what you said. The speech is turned into text on this computer, so nothing is sent anywhere else. Setting it up downloads about 200 MB.";
+    return `<section class="helper step voice-card"><div class="helper-head"><span class="who plat">${icon("mic")}</span><span class="hn"><strong>Voice messages</strong><span class="maker">${esc(why)}</span></span>${state}</div>
+      ${g.voice || g.voice_installing ? "" : `<div class="actions"><button class="btn small" type="button" data-gw-voice>${icon("download")}Set up voice messages</button></div>`}</section>`;
   }
   async function gatewayAction(action, data, done) {
     try {
@@ -2365,6 +2489,75 @@
       tokenFor = null;
       renderPanel();
     } catch (err) { toast(err.message, 6000); }
+  }
+
+
+  // -- your own model --
+  let modelState = null;
+  const BASE_NOTES = { "Qwen/Qwen3-0.6B": "tiny, for a quick test", "Qwen/Qwen3-1.7B": "small", "Qwen/Qwen3-4B": "good on a Mac or small card", "Qwen/Qwen3-8B": "best for 12–16 GB cards", "Qwen/Qwen3-14B": "needs 24 GB or more" };
+  function paintModelLog() {
+    const box = $("modelLog");
+    if (!box || !modelState) return;
+    const p = modelState.progress || {};
+    const bar = $("modelBar");
+    if (bar && p.total) {
+      bar.hidden = false;
+      bar.querySelector("i").style.width = `${Math.min(100, Math.round((p.step / p.total) * 100))}%`;
+      bar.querySelector("small").textContent = `Step ${p.step} of ${p.total}${p.loss != null ? ` · loss ${Number(p.loss).toFixed(2)}` : ""}${p.eta ? ` · about ${p.eta >= 3600 ? `${Math.floor(p.eta / 3600)}h ${Math.round((p.eta % 3600) / 60)}m` : fmtDur(p.eta)} left` : ""}`;
+    }
+    box.textContent = (modelState.log || []).join("\n");
+    box.hidden = !(modelState.log || []).length;
+    box.scrollTop = box.scrollHeight;
+  }
+  async function modelBody(body) {
+    if (!modelState) body.innerHTML = '<p class="empty">Checking your computer…</p>';
+    try { modelState = await api("/api/model"); } catch (e) { body.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    if (panel !== "model") return;
+    const m = modelState, ex = m.examples, need = m.min_examples, busy = m.busy;
+    const pct = Math.min(100, Math.round((ex.examples / need) * 100));
+    const ready = ex.examples >= need;
+    const using = m.using && m.using.split(":")[0] === "skein";
+    const last = m.runs && m.runs[0];
+    const slow = m.hardware_kind !== "nvidia";
+    body.innerHTML = `<p class="sub">Make ${esc(BRAND.name)}'s local brain your own. It starts from Qwen, a free open model, and learns from the answers you give a 👍. It runs on this computer, privately and for free.</p>
+      <section class="helper step"><div class="helper-head"><span class="who plat">1</span><span class="hn"><strong>Make “skein”</strong><span class="maker">A copy of your local Qwen model set up with ${esc(BRAND.name)}'s settings. Takes a few seconds.</span></span>${using ? '<span class="pill ok">In use</span>' : ""}</div>
+        <div class="actions"><button class="btn small" type="button" data-model-make${busy ? " disabled" : ""}>${icon("cube")}Make it</button>${using ? "" : `<button class="btn small ghost" type="button" data-model-use="skein">Use “skein”</button>`}</div></section>
+      <section class="helper step"><div class="helper-head"><span class="who plat">2</span><span class="hn"><strong>Teach it</strong><span class="maker">Give 👍 to replies from your local model that were just right. Each one becomes a lesson.</span></span></div>
+        <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="${need}" aria-valuenow="${Math.min(ex.examples, need)}" aria-label="Lessons collected"><i style="width:${pct}%"></i></div>
+        <p class="fine"><strong>${ex.examples}</strong> of ${need} lessons collected${ex.disliked ? ` · ${ex.disliked} 👎` : ""}.${ex.from_claude ? ` ${ex.from_claude} liked ${ex.from_claude === 1 ? "reply" : "replies"} from Claude ${ex.from_claude === 1 ? "isn't" : "aren't"} used: Claude's terms don't allow training other models on its answers.` : ""}</p></section>
+      <section class="helper step"><div class="helper-head"><span class="who plat">3</span><span class="hn"><strong>Train it</strong><span class="maker">${m.hardware_kind === "cpu" ? "This computer has no supported graphics card, so training would be very slow. It works best on a PC with an NVIDIA graphics card." : `Uses your ${esc(m.hardware)}. ${slow ? "Training works best on a PC with an NVIDIA graphics card." : "The first time, it downloads the training tools and Qwen (several GB)."}`}</span></span>${last ? `<span class="pill ok">Trained ${esc(last.finished || "")}</span>` : ""}</div>
+        <label class="lbl">Start from<select class="field" id="modelBase"${busy ? " disabled" : ""}>${m.bases.map((b) => `<option value="${esc(b)}"${b === m.suggested_base ? " selected" : ""}>${esc(b.replace("Qwen/", ""))}${BASE_NOTES[b] ? ` (${BASE_NOTES[b]})` : ""}${b === m.suggested_base ? " · suggested" : ""}</option>`).join("")}</select></label>
+        <div class="meter big" id="modelBar" hidden><i></i><small></small></div>
+        <pre class="model-log mono" id="modelLog" hidden></pre>
+        <div class="actions"><button class="btn small${ready ? " primary" : ""}" type="button" data-model-train${busy ? " disabled" : ""}>${busy === "train" ? '<span class="spinner" aria-hidden="true"></span>Training…' : `${icon("bolt")}Train`}</button>${busy === "make" ? '<span class="fine">Making “skein”…</span>' : ""}</div>
+        <p class="fine">${ready ? "Takes from about 20 minutes to a few hours. You can keep chatting meanwhile." : `Needs ${need - ex.examples} more ${need - ex.examples === 1 ? "lesson" : "lessons"} first.`} When it finishes, your trained model replaces “skein” in Ollama.</p></section>
+      <p class="fine">Qwen is made by Alibaba and shared under the Apache 2.0 licence, so the trained model is yours to keep and use. On another computer, run <code>skein model train</code>.</p>`;
+    paintModelLog();
+  }
+  async function modelAction(action, data) {
+    try {
+      modelState = await api(`/api/model/${action}`, data);
+      if (action === "use") { await refresh(); toast(`Now using ${data.name}.`); }
+      renderPanel();
+    } catch (err) {
+      if (err.status === 400 && action === "train" && /at least/.test(err.message) && await confirmModal("Train with fewer lessons?", `${err.message} You can train anyway to try it out, but it won't learn much.`, "Train anyway")) {
+        return modelAction("train", { ...data, force: true });
+      }
+      toast(err.message, 7000);
+    }
+  }
+
+  // -- setup check --
+  async function openDoctor() {
+    const el = openModal({ title: "Check my setup", body: '<div class="modal-body"><p class="empty">Checking…</p></div>', foot: '<button class="btn primary" type="button" data-close-doctor>Close</button>', cls: "doctor" });
+    el.querySelector("[data-close-doctor]").addEventListener("click", () => closeModal());
+    let r;
+    try { r = await api("/api/doctor"); } catch (e) { el.querySelector(".modal-body").innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    if (!modal || modal.el !== el) return;
+    const ic = { ok: "check", warn: "alert", fail: "x", info: "dot" };
+    const bad = r.checks.filter((c) => c.status === "fail").length, warn = r.checks.filter((c) => c.status === "warn").length;
+    el.querySelector(".modal-body").innerHTML = `<p class="fine">${bad ? `${bad} ${bad === 1 ? "thing needs" : "things need"} fixing.` : warn ? "Working, with a few things to look at." : "Everything looks good."}</p>
+      <ul class="checks">${r.checks.map((c) => `<li class="${esc(c.status)}"><span class="mark">${icon(ic[c.status] || "dot")}</span><span><strong>${esc(c.name)}</strong> ${esc(c.detail)}${c.fix ? `<small>${esc(c.fix)}</small>` : ""}</span></li>`).join("")}</ul>`;
   }
 
   // -- scheduled tasks --
@@ -2526,7 +2719,7 @@
     creative: ["Creative", "Imaginative, with bold ideas and alternatives."],
     playful: ["Playful", "Cheerful, with jokes and the odd emoji."],
   };
-  const TOOL_NOTES = { shell: "Commands in the terminal", files: "Open, write and edit files", web: "Needs Claude", team: "Claude Code, Codex and others", recall: "Look back at earlier conversations" };
+  const TOOL_NOTES = { plan: "Checklists for long jobs, and questions when it needs a decision", shell: "Commands in the terminal, including ones that keep running", files: "Open, write and edit files", web: "Needs Claude", team: "Claude Code, Codex and others", recall: "Look back at earlier conversations" };
   function setLook(key, value) {
     store.set(`skein-${key}`, value);
     document.documentElement.dataset[key] = value;
@@ -2559,6 +2752,7 @@
         <p class="fine">Higher effort thinks longer and costs more.</p></section>`}
       <section class="setting">
         ${sw("setAsk", c.approvals !== "auto", "Ask before running commands or changing files")}
+        ${sw("setLearn", c.learning_reviews !== false, "Learn in the background", "Every so often it looks back over the chat and updates its memory and skills. Uses a little extra model time.")}
         ${sw("setThink", c.show_thinking, "Show its reasoning", isOllama ? "For models that think, such as Qwen 3. Kept above each reply." : "A summary of Claude's thinking, kept above each reply.")}
         ${sw("setWeb", c.web_tools && !isOllama, "Search and read the web", isOllama ? "Needs Claude. Local models can't search the web here." : "", isOllama)}
         ${sw("setNotify", notifyOn, "Notify me when a long reply finishes", "While this window is in the background")}
@@ -2586,6 +2780,9 @@
           <label class="setting"><span class="lbl">Context size</span><input class="field" id="setCtx" type="number" min="2048" max="262144" step="1024" value="${esc(c.ollama_num_ctx)}" data-setting="ollama_num_ctx"></label>
         </div>
         <p class="fine" style="margin-top:8px">A bigger context lets it read more at once but needs more memory.</p></details>
+      <section class="setting"><span class="lbl">Something not working?</span>
+        <div class="actions"><button class="btn" type="button" data-doctor>${icon("stethoscope")}Check my setup</button></div>
+        <p class="fine">Checks your model, internet connection, Telegram and Discord, and the tools ${esc(BRAND.name)} uses. Same as <code>skein doctor</code>.</p></section>
       <p class="fine">Changes apply right away. Switching the brain or model starts a new chat. Version ${esc(S.version)}.</p>`;
   }
   async function applySetting(body, done) {
@@ -2628,6 +2825,9 @@
     } else if (panel === "scheduled") {
       $("panelTitle").textContent = "Scheduled";
       await scheduledBody(body);
+    } else if (panel === "model") {
+      $("panelTitle").textContent = "Your own model";
+      await modelBody(body);
     } else if (panel === "settings") {
       $("panelTitle").textContent = "Settings";
       body.innerHTML = settingsBody();
@@ -2668,6 +2868,7 @@
       return;
     }
     if (t.id === "setAsk") applySetting({ approvals: t.checked ? "ask" : "auto" }, t.checked ? `${BRAND.name} will ask before acting.` : `${BRAND.name} will act without asking. You can switch back any time.`);
+    else if (t.id === "setLearn") applySetting({ learning_reviews: t.checked }, t.checked ? `${BRAND.name} will learn from your chats in the background.` : "Background learning is off.");
     else if (t.id === "setThink") applySetting({ show_thinking: t.checked }, t.checked ? "Its reasoning will show above each reply." : "Reasoning hidden.");
     else if (t.id === "setWeb") applySetting({ web_tools: t.checked }, t.checked ? "Web search on. It applies from your next new chat." : "Web search off. It applies from your next new chat.");
     else if (t.id === "setNotify") {
@@ -2773,6 +2974,12 @@
     }
     // connections
     const gw = (name) => t.closest(`[data-gw-${name}]`);
+    if (t.closest("[data-model-make]")) { modelAction("make", {}); return; }
+    if (t.closest("[data-model-train]")) { modelAction("train", { base: $("modelBase")?.value || "" }); return; }
+    const mu = t.closest("[data-model-use]");
+    if (mu) { modelAction("use", { name: mu.dataset.modelUse }); return; }
+    if (t.closest("[data-doctor]")) { openDoctor(); return; }
+    if (t.closest("[data-gw-voice]")) { gatewayAction("voice", {}, "Setting up voice messages. This can take a few minutes."); return; }
     if (gw("allow")) { gatewayAction("allow", { code: gw("allow").dataset.gwAllow }, "Allowed. They can talk to you now."); return; }
     if (gw("deny")) { gatewayAction("deny", { code: gw("deny").dataset.gwDeny }); return; }
     if (gw("forget")) {

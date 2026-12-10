@@ -849,3 +849,64 @@ details.adv[open] > summary { margin-bottom: 12px; }
 :root[data-size="small"] { zoom: .92; }
 :root[data-size="large"] { zoom: 1.1; }
 :root[data-size="larger"] { zoom: 1.22; }
+
+/* Risky commands: always asked, never "always allow" */
+.approve.danger { border-color: color-mix(in oklab, var(--danger, #d4583b) 60%, var(--line)); }
+.approve.danger .approve-head .ticon { color: var(--danger, #d4583b); }
+.danger-why { margin: 0; color: var(--danger, #d4583b); font-weight: 500; font-size: 14px; }
+
+/* A question from the model */
+.approve.question .approve-head { align-items: flex-start; font-size: 15px; line-height: 1.45; }
+.approve.question .approve-head .ticon { margin-top: 1px; }
+.actions.choices .btn { height: auto; min-height: 32px; padding: 6px 12px; white-space: normal; text-align: left; }
+.btn .rec { font-size: 11px; font-weight: 500; opacity: .75; margin-left: 4px; }
+.answer-form { display: flex; gap: 8px; }
+.answer-form input { flex: 1; min-width: 0; height: 32px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--bg); color: var(--ink); padding: 0 10px; font: inherit; font-size: 14px; }
+.answer-form input:focus { outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent); outline-offset: 0; }
+
+/* The plan (todo tool) */
+.todo-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); padding: 10px 14px 12px; margin: 4px 0; }
+.todo-head { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 13px; color: var(--muted); }
+.todo-head svg { width: 16px; height: 16px; }
+.todo-head small { margin-left: auto; font-weight: 400; font-size: 12px; }
+.todo-card ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.todo-card li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.4; }
+.todo-card .box { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--line-strong); border-radius: 4px; display: grid; place-items: center; }
+.todo-card .box svg { width: 12px; height: 12px; stroke-width: 3; }
+.todo-card li.done { color: var(--muted); }
+.todo-card li.done span:last-child { text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--muted) 60%, transparent); }
+.todo-card li.done .box { background: var(--brand); border-color: var(--brand); color: var(--brand-ink, #fff); }
+.todo-card li.now { font-weight: 500; }
+.todo-card li.now .box { border-color: var(--brand); box-shadow: inset 0 0 0 3px var(--raised), inset 0 0 0 8px var(--brand); }
+.todo-card li.dropped { color: var(--muted); opacity: .7; }
+.todo-card li.dropped .box { border-style: dashed; }
+
+/* 👍 / 👎 on replies a local model wrote */
+.msg-actions .rate { display: inline-flex; gap: 2px; margin-left: 4px; }
+.msg-actions .rate .act { padding: 0 6px; }
+.msg-actions .rate .act.on { color: var(--brand); opacity: 1; }
+.msg-actions .rate .act.on svg { fill: color-mix(in oklab, var(--brand) 25%, transparent); }
+
+/* your own model */
+.meter { position: relative; height: 8px; border-radius: 99px; background: var(--fill-2); overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); }
+.meter > i { position: absolute; inset: 0 auto 0 0; background: var(--brand); border-radius: inherit; transition: width .3s ease; }
+.meter.big { height: auto; min-height: 24px; display: grid; place-items: center; }
+.meter.big[hidden] { display: none; }
+.meter.big > small { position: relative; font-size: 12px; color: var(--text); padding: 3px 8px; }
+.meter.big > i { opacity: .35; }
+.model-log { margin: 0; max-height: 160px; overflow: auto; padding: 8px 10px; border-radius: var(--r-sm); background: var(--fill-2); font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; color: var(--muted); }
+.model-log[hidden] { display: none; }
+
+/* setup check */
+.checks { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.checks li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.4; }
+.checks .mark { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--fill-2); color: var(--muted); }
+.checks .mark svg { width: 13px; height: 13px; }
+.checks .ok .mark { background: color-mix(in oklab, var(--brand) 18%, transparent); color: var(--brand-text); }
+.checks .warn .mark { background: color-mix(in oklab, #d99a00 22%, transparent); color: #b07a00; }
+.checks .fail .mark { background: color-mix(in oklab, #d33 20%, transparent); color: #c22; }
+.checks small { display: block; margin-top: 2px; color: var(--muted); }
+.approve.question { border-color: color-mix(in oklab, var(--brand) 50%, var(--line)); }
+.approve.question .approve-head .ticon { color: var(--brand-text); }
+.helper.step .helper-head { flex-wrap: nowrap; align-items: flex-start; }
+.helper.step .helper-head .hn { flex: 1 1 0; min-width: 0; }

@@ -19,6 +19,8 @@ from .format import split_message
 from .websocket import WebSocket, WebSocketClosed
 from .net import reach_error, urlopen
 
+MAX_VOICE = 20 * 1024 * 1024
+
 API = "https://discord.com/api/v10"
 GATEWAY = "wss://gateway.discord.gg/?v=10&encoding=json"
 # Server messages, direct messages, and the text of messages.
@@ -231,8 +233,18 @@ class DiscordAdapter(Adapter):
                 except OSError:
                     pass
         name = author.get("global_name") or author.get("username") or ""
-        self.gateway.handle(Incoming(self.platform, str(d.get("channel_id")), str(author.get("id", "")),
-                                     name, text, images))
+        incoming = Incoming(self.platform, str(d.get("channel_id")), str(author.get("id", "")), name, text, images)
+        for att in d.get("attachments") or []:
+            ctype = str(att.get("content_type") or "").split(";")[0]
+            if ctype.startswith("audio/") and att.get("url") and (att.get("size") or 0) <= MAX_VOICE:
+                def fetch(url: str = att["url"]) -> bytes | None:
+                    with urlopen(url, timeout=60) as r:
+                        data = r.read(MAX_VOICE + 1)
+                    return data if len(data) <= MAX_VOICE else None
+                incoming.voice = fetch
+                incoming.voice_suffix = "." + (ctype.split("/", 1)[1].replace("mpeg", "mp3") or "ogg")
+                break
+        self.gateway.handle(incoming)
 
     def _interaction(self, d: dict) -> None:
         if d.get("type") != 3:  # only button presses
@@ -260,7 +272,9 @@ class DiscordAdapter(Adapter):
             body: dict = {"content": piece, "allowed_mentions": {"parse": []}}
             if buttons and i == len(pieces) - 1:
                 body["components"] = [{"type": 1, "components": [
-                    {"type": 2, "style": 3 if n == 0 else 4, "label": label, "custom_id": data}
+                    # Allow green and Deny red; a question's choices blue, then grey.
+                    {"type": 2, "style": (1 if n == 0 else 2) if data.startswith("q:") else (3 if n == 0 else 4),
+                     "label": label[:80], "custom_id": data}
                     for n, (label, data) in enumerate(buttons)]}]
             self.rest("POST", f"/channels/{chat_id}/messages", body)
 

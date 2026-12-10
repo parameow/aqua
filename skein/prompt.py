@@ -89,6 +89,7 @@ def build_system_prompt(
     soul: str = "",
     recall: bool = False,
     schedule: bool = False,
+    project: str = "",
 ) -> str:
     env = (
         f"# Environment\n"
@@ -103,6 +104,7 @@ def build_system_prompt(
                 "{format}", FORMATTING.get(surface, FORMATTING["terminal"])
             ),
             env,
+            *([project] if project else []),
             "# Your memory\n" + memory.render(),
             "# Your skills\n" + skills.render_index(),
             *([team_section] if team_section else []),

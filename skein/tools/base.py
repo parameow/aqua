@@ -29,6 +29,11 @@ class ToolContext:
     origin: str = "app"
     # The chat this is (so recall can leave it out).
     session_id: str = ""
+    # The chat itself (the checklist lives on it). None outside a chat.
+    session: Any = None
+    # Asks the user a question (with optional choices) and returns the answer, or None if
+    # nobody answered. None when nobody is there to ask (scheduled runs).
+    ask: Callable[[str, list], str | None] | None = None
 
 
 @dataclass

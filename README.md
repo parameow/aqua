@@ -207,9 +207,18 @@ Only people you allow can use it; anyone else just gets a code that does nothing
 it. When Skein wants to run a command or change a file, it asks you in the chat with **Allow** and
 **Don't allow** buttons (or answer *yes* or *no*).
 
-In the chat: `/new` starts a fresh conversation, `/stop` stops the reply, `/status` shows what
-Skein is doing, `/model` and `/personality` show or change those, and `/help` lists the rest,
-including your own commands.
+In the chat: `/new` starts a fresh conversation, `/stop` stops the reply, `/retry` asks again,
+`/undo` forgets your last message and its answer, `/title` renames the chat, `/usage` shows how full
+the model's memory is, `/sethome` makes this the chat that gets scheduled results, `/status` shows
+what Skein is doing, `/model` and `/personality` show or change those, and `/help` lists the rest,
+including your own commands. When Skein needs a decision from you, it asks with buttons; tap one or
+type your own answer.
+
+**Voice messages.** Send your bot a voice note and Skein reads what you said, then answers as if you'd
+typed it. Turn this on once in **Connections → Voice messages** (or `skein gateway voice`). It
+downloads [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (about 200 MB), and the speech is
+turned into text on your computer, so it isn't sent anywhere else. To use another speech-to-text
+program, set `voice_command` in the config (for example `"whisper-cli -nt -f {input}"`).
 
 The bots run while the Skein app is open. To run them without the app (for example on a computer
 that stays on), use the terminal instead:
@@ -221,6 +230,7 @@ skein gateway discord MTIz...       # save a Discord token
 skein gateway allow 123456          # allow someone who sent you a code
 skein gateway status                # what's connected and who's allowed
 skein gateway remove telegram       # disconnect
+skein gateway voice                 # set up voice messages
 ```
 
 Tokens are kept in `~/.skein/gateway.json`, readable only by you, and never shown in the app again.
@@ -295,11 +305,28 @@ By default Skein asks before it runs any command that could change something, or
 Read-only commands (`ls`, `cat`, `git status`, `grep`, ...) run without asking. Answer `a` at a
 prompt to stop asking for the rest of the session.
 
+Some commands are never run, even with asking switched off: wiping the whole disk, your home folder
+or a system folder, formatting a drive, shutting the computer down and the like. Skein tells you
+instead, and you can run them yourself if you really mean it. Risky commands (deleting folders,
+`git push --force`, `curl ... | bash`, `sudo`, dropping database tables, ...) always ask first, with
+a warning saying why, even when asking is switched off.
+
+Commands that keep running, like a development server, run in the background: Skein starts them,
+checks their output and stops them when done. They stop when Skein closes.
+
+### Something not working?
+
+Run `skein doctor` (or **Settings → Check my setup** in the app). It checks your model, internet
+connection, Telegram and Discord, and the tools Skein uses, and says how to fix what it finds.
+
 ## What it can do
 
 | Tool | What it's for |
 |---|---|
-| `run_shell` | Run commands (bash, or PowerShell on Windows; non-interactive, with a timeout) |
+| `todo` | Keep a checklist for jobs with several steps, shown to you as it goes |
+| `ask_user` | Ask you a question, with choices as buttons, when it needs your decision |
+| `run_shell` | Run commands (bash, or PowerShell on Windows; non-interactive, with a timeout; or in the background) |
+| `process` | Check on, wait for and stop commands running in the background |
 | `read_file`, `write_file`, `edit_file` | Read and change files |
 | `list_files`, `search_files` | Find files and search their contents |
 | `web_search`, `web_fetch` | Search the web and read pages (run by Anthropic) |
@@ -332,6 +359,19 @@ description: Build and deploy the Hugo blog to the VPS
 3. Check https://example.com loads; purge the CDN cache if it shows the old version.
 ```
 
+**Learning in the background.** Every 10 messages or so, Skein looks back over the chat on its own
+and saves anything worth remembering about you, or a skill for something it worked out. This happens
+after it answers, so you don't wait for it, and you'll see a small note when it learns something.
+Switch it off with **Settings → Learn in the background** (or `"learning_reviews": false`).
+
+**Starter skills.** A few skills come built in, such as tidying a folder, pulling action items out
+of notes, a weekly review and watching a web page for a price change. Edit or delete them like your
+own; deleted ones don't come back.
+
+**Project instructions.** When you work in a folder that has a `SKEIN.md`, `AGENTS.md`, `CLAUDE.md`
+or `.cursorrules` file, Skein follows it. Files that try to sneak in instructions (hidden text,
+"ignore your previous instructions", sending your keys somewhere) are not loaded, and Skein tells you.
+
 **Sessions.** Every conversation is saved to `~/.skein/sessions/` and can be resumed. Copies kept for
 Undo live in `~/.skein/backups/<chat>/` and are deleted with their chat.
 
@@ -349,6 +389,31 @@ With Ollama, everything stays on your computer and costs nothing, but:
 The model needs tool-calling support. `qwen3` models work well; `ollama_num_ctx` (default 16384)
 sets how much of the conversation the model can see at once.
 
+## Your own model
+
+Skein can make Qwen, a free open model by Alibaba, into its own, in three steps. Open **Your own
+model** (the cube in the rail), or use `skein model` in the terminal.
+
+1. **Make "skein".** A copy of your local Qwen in Ollama, set up with Skein's settings. Takes a few
+   seconds: `skein model make`, then `skein model use`.
+2. **Teach it.** When a reply from your local model is just right, give it a 👍. Each one becomes a
+   lesson: your message, what the model did (including the commands it ran) and its answer.
+   Replies written by Claude are never used: Anthropic's terms don't allow training other models on
+   them.
+3. **Train it.** Once you have 20 lessons (a few hundred is better), press **Train** (or run
+   `skein model train`). Skein sets up the training tools in `~/.skein/training/` (about 5 GB, once),
+   fine-tunes Qwen on your lessons with LoRA, converts the result with
+   [llama.cpp](https://github.com/ggml-org/llama.cpp) and adds it to Ollama as `skein`.
+
+Training needs a graphics card. On an NVIDIA card with 12 GB or more (an RTX 4080, say), Skein
+trains Qwen3 8B, which takes from about 20 minutes to a few hours depending on how many
+lessons you have. A Mac can train the smaller Qwen models, slowly. Without a graphics card it's
+too slow to be useful. Everything stays on your computer.
+
+Qwen is shared under the Apache 2.0 licence, so the trained model is yours to keep and use.
+`skein model export` writes the lessons to `~/.skein/training/examples.jsonl` if you'd rather train
+with your own tools.
+
 ## Configuration
 
 Optional settings go in `~/.skein/config.json` (move the whole folder with `SKEIN_HOME`):
@@ -365,6 +430,10 @@ Optional settings go in `~/.skein/config.json` (move the whole folder with `SKEI
   "personality": "concise",
   "disabled_tools": ["team"],
   "quick_commands": {"standup": "Summarise what I worked on yesterday from my git commits"},
+  "learning_reviews": true,
+  "review_every": 10,
+  "voice_command": "",
+  "voice_model": "base",
   "shell_timeout": 120,
   "team_timeout": 1800,
   "team": {
@@ -376,7 +445,9 @@ Optional settings go in `~/.skein/config.json` (move the whole folder with `SKEI
 
 `team` sets per-helper options: `args` are extra flags passed to that helper's tool (for example
 to pick its model), and `command` points at the tool if it isn't on your PATH. `disabled_tools`
-takes the groups `shell`, `files`, `web`, `memory`, `skills`, `team`, `schedule` and `recall`.
+takes the groups `plan`, `shell`, `files`, `web`, `memory`, `skills`, `team`, `schedule` and `recall`.
+`review_every` is how many messages (or tool calls) pass between background learning reviews.
+`voice_model` picks the faster-whisper model (`tiny`, `base`, `small`, `medium`, `large-v3`).
 
 Other files in `~/.skein/`: `SOUL.md` (your instructions for Skein), `gateway.json` (bot tokens and
 who's allowed) and `schedules.json` (scheduled tasks).
@@ -408,6 +479,15 @@ The tests use a scripted fake client, so they need no API key.
 ## Roadmap
 
 - More places to message it from (Slack, WhatsApp, Signal)
-- Voice messages from your phone
 - Run several helpers at the same time on independent parts of a job
 - Let helpers continue an earlier job instead of starting fresh
+
+## Credits
+
+Several features (the checklist, questions with choices, project instruction files, the lists of
+dangerous commands, learning in the background, background processes, the extra chat commands,
+voice messages, `skein doctor` and the starter skills) are modelled on
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research, used under the MIT
+licence. Training uses [Qwen](https://huggingface.co/Qwen) (Apache 2.0),
+[Transformers](https://github.com/huggingface/transformers) and [PEFT](https://github.com/huggingface/peft),
+and [llama.cpp](https://github.com/ggml-org/llama.cpp)'s converter (MIT).

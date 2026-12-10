@@ -87,6 +87,12 @@ class Config:
     disabled_tools: list = field(default_factory=list)
     # Your own slash commands: {"standup": "Summarise what I worked on yesterday"}.
     quick_commands: dict = field(default_factory=dict)
+    # Look back over chats in the background to update memory and skills (see review.py).
+    learning_reviews: bool = True
+    review_every: int = 10
+    # Voice messages from Telegram and Discord (see voice.py).
+    voice_command: str = ""
+    voice_model: str = "base"
 
     @property
     def home(self) -> Path:

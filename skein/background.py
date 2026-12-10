@@ -15,6 +15,7 @@ from .schedule import Scheduler, ScheduleStore, describe, describe_target
 RESERVED_COMMANDS = {
     "new", "team", "memory", "skills", "export", "folder", "model", "retry", "theme", "settings",
     "scheduled", "stop", "status", "help", "start", "personality", "connections",
+    "undo", "title", "usage", "sethome", "doctor",
 }
 
 
@@ -25,6 +26,7 @@ class HeadlessUI:
         self.config = config
         self.origin = origin
         self.surface = "chat" if origin.startswith(("telegram", "discord")) else "app"
+        self.headless = True  # nobody is watching: no questions, no background reviews
         self.parts: list[str] = []
         self.notices: list[str] = []
         self.skipped: list[str] = []

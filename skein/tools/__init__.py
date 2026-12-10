@@ -2,17 +2,21 @@ from __future__ import annotations
 
 from ..memory import MemoryStore
 from ..skills import SkillStore
+from .ask import ask_tool
 from .base import Tool, ToolContext, ToolError, ToolRegistry, validate_input
 from .delegate import delegate_tool
 from .files import FILE_TOOLS
+from .jobs import process_tool
 from .learning import memory_tool, skill_manage_tool, skill_view_tool
 from .recall import recall_tool
 from .scheduling import schedule_tool
 from .shell import shell_tool
+from .todo import todo_tool
 
 # Groups of tools you can switch off in Settings (Config.disabled_tools). "web" is the
 # server-side search and fetch.
 TOOL_GROUPS = {
+    "plan": "Keep a checklist and ask you questions",
     "shell": "Run commands",
     "files": "Read and change files",
     "web": "Search and read the web",
@@ -32,7 +36,8 @@ __all__ = [
 def build_registry(memory: MemoryStore, skills: SkillStore, disabled: list | None = None) -> ToolRegistry:
     off = set(disabled or [])
     groups = [
-        ("shell", [shell_tool]),
+        ("plan", [todo_tool, ask_tool]),
+        ("shell", [shell_tool, process_tool]),
         ("files", FILE_TOOLS),
         ("memory", [memory_tool(memory)]),
         ("skills", [skill_view_tool(skills), skill_manage_tool(skills)]),

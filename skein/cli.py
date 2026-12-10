@@ -123,6 +123,19 @@ class ConsoleUI:
                 self.always = True
                 return True
 
+    def ask(self, question: str, choices: list) -> str | None:
+        self._newline_if_needed()
+        print(cyan("? ") + question)
+        for i, c in enumerate(choices, 1):
+            print(f"  {i}. {c}")
+        try:
+            answer = input(cyan("Your answer" + (" (a number or your own words)" if choices else "") + ": ")).strip()
+        except EOFError:
+            return None
+        if answer.isdigit() and 1 <= int(answer) <= len(choices):
+            return choices[int(answer) - 1]
+        return answer or None
+
 
 def _make_client():
     import anthropic
@@ -305,11 +318,20 @@ def main(argv: list[str] | None = None) -> int:
         from .gateway.cli import main as gateway_main
 
         return gateway_main(argv[1:])
+    if argv[:1] == ["doctor"]:
+        from .doctor import main as doctor_main
+
+        return doctor_main(argv[1:])
+    if argv[:1] == ["model"]:
+        from .own_model import main as model_main
+
+        return model_main(argv[1:])
     if argv == ["team"] or (len(argv) == 3 and argv[:2] == ["team", "test"]):
         return team_main(argv[1:])
     parser = argparse.ArgumentParser(prog="skein", description="A personal AI agent for your terminal.")
     parser.add_argument("prompt", nargs="*", help="Run this one request and exit. `skein ui` opens the app window; "
-                        "`skein gateway` runs Telegram, Discord and scheduled tasks without it.")
+                        "`skein gateway` runs Telegram, Discord and scheduled tasks without it; "
+                        "`skein doctor` checks your setup; `skein model` makes and trains your own model.")
     parser.add_argument("-c", "--continue", dest="cont", action="store_true", help="Resume the latest session.")
     parser.add_argument("-r", "--resume", metavar="ID", help="Resume a session by id.")
     parser.add_argument("--ollama", action="store_true", help="Use a free local model through Ollama.")
@@ -321,6 +343,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     config = Config.load()
+    try:
+        from .starter_skills import install
+
+        install(config)
+    except OSError:
+        pass
     if args.ollama:
         config.provider = "ollama"
     elif args.claude:

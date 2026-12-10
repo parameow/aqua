@@ -8,6 +8,7 @@ import hashlib
 import json
 import socket
 import struct
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -708,3 +709,83 @@ def test_personality_and_instructions_go_in_the_prompt(config, memory, skills, w
     assert "recall tool" in styled and "schedule tool" in styled
     config.soul_path.write_text("x" * 10000)
     assert len(config.soul()) == 4000
+
+
+# -- questions, more commands and voice ---------------------------------------------------
+
+
+def test_questions_use_buttons_or_a_typed_answer(gw):
+    bg, adapter, fake, _ = gw
+    let_in(bg, adapter)
+    ask = lambda choices: [chunk(tool_calls=[{"function": {"name": "ask_user", "arguments":
+                                              {"question": "Which colour?", "choices": choices}}}]), final()]
+    fake.replies[:] = [ask(["Red", "Blue"]), [chunk("Blue it is."), final()]]
+    bg.gateway.handle(msg("paint it"))
+    wait(lambda: adapter.asked)
+    chat, text, buttons = adapter.asked[0]
+    assert "Which colour?" in text and [b[0] for b in buttons] == ["Red", "Blue"]
+    assert bg.gateway.button("telegram", "42", "999", buttons[1][1]) == ""  # not theirs to answer
+    assert bg.gateway.button("telegram", "42", "42", buttons[1][1]) == "👉 Blue"
+    wait(lambda: "Blue it is." in adapter.texts())
+    assert "The user answered: Blue" in json.dumps(fake.requests[-1]["messages"])
+    assert bg.gateway.button("telegram", "42", "42", buttons[0][1]) == "This question has expired."
+    # Typing an answer works too, also for open questions.
+    fake.replies[:] = [ask([]), [chunk("Green, then."), final()]]
+    bg.gateway.handle(msg("paint it again"))
+    wait(lambda: any("Which colour?" in t for t in adapter.texts()[-2:]))
+    bg.gateway.handle(msg("green please"))
+    wait(lambda: "Green, then." in adapter.texts())
+    assert "The user answered: green please" in json.dumps(fake.requests[-1]["messages"])
+
+
+def test_retry_undo_title_usage_and_sethome(gw):
+    bg, adapter, fake, events = gw
+    let_in(bg, adapter)
+    bg.gateway.handle(msg("/retry"))
+    assert "nothing to try again" in adapter.texts()[-1]
+    fake.replies[:] = [[chunk("First go."), final()], [chunk("Second go."), final()]]
+    bg.gateway.handle(msg("tell me a joke"))
+    wait(lambda: "First go." in adapter.texts())
+    bg.gateway.handle(msg("/retry"))
+    wait(lambda: "Second go." in adapter.texts())
+    runner = bg.gateway.runners["telegram:42"]
+    wait(lambda: not runner.busy)
+    roles = [m["role"] for m in runner.agent.session.messages]
+    assert roles == ["user", "assistant"]  # the first answer was replaced
+    assert fake.requests[-1]["messages"][-1]["content"] == "tell me a joke"
+    bg.gateway.handle(msg("/undo"))
+    assert "Forgot your last message" in adapter.texts()[-1] and "tell me a joke" in adapter.texts()[-1]
+    assert runner.agent.session.messages == []
+    bg.gateway.handle(msg("/title"))
+    assert "This chat is called" in adapter.texts()[-1]
+    bg.gateway.handle(msg("/title   Jokes   and more"))
+    assert adapter.texts()[-1] == "Renamed to “Jokes and more”."
+    assert Session.load(bg.config, runner.agent.session.id).title == "Jokes and more"
+    bg.gateway.handle(msg("/usage"))
+    assert "/new" in adapter.texts()[-1]
+    bg.gateway.store.set_home("telegram", "7")
+    bg.gateway.handle(msg("/sethome"))
+    assert bg.gateway.store.home("telegram") == "42" and "this chat" in adapter.texts()[-1]
+
+
+def test_voice_messages(gw, tmp_path):
+    bg, adapter, fake, _ = gw
+    let_in(bg, adapter)
+    voice_msg = lambda: Incoming("telegram", "42", "42", "Sam", "", [], voice=lambda: b"audio", voice_suffix=".ogg")
+    bg.config.voice_command = ""
+    import skein.voice as voice_mod
+    if not voice_mod.available(bg.config):
+        bg.gateway.handle(voice_msg())
+        wait(lambda: adapter.texts() and "voice messages" in adapter.texts()[-1])
+    script = tmp_path / "hear.py"
+    script.write_text("print('what time is it')")
+    bg.config.voice_command = f'"{sys.executable}" "{script}" {{input}}'
+    fake.replies[:] = [[chunk("It's noon."), final()]]
+    bg.gateway.handle(voice_msg())
+    wait(lambda: "It's noon." in adapter.texts())
+    assert "🎤 “what time is it”" in adapter.texts()
+    assert fake.requests[-1]["messages"][-1]["content"] == "what time is it"
+    # Strangers' voice notes are never transcribed.
+    adapter.sent.clear()
+    bg.gateway.handle(Incoming("telegram", "9", "9", "Eve", "", [], voice=lambda: 1 / 0, voice_suffix=".ogg"))
+    assert "allow code" in adapter.texts()[-1]

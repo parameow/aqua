@@ -17,6 +17,8 @@ def config(tmp_path, monkeypatch) -> Config:
     monkeypatch.delenv("SKEIN_MODEL", raising=False)
     cfg = Config.load()
     cfg.ensure_dirs()
+    # Background reviews would use up the scripted replies of fake models; tests switch them on.
+    cfg.learning_reviews = False
     return cfg
 
 

@@ -17,6 +17,7 @@ usage:
   skein gateway remove NAME      disconnect telegram or discord
   skein gateway allow CODE       let in someone who messaged the bot
   skein gateway status           show connections and who may talk to Skein
+  skein gateway voice            install speech recognition, so voice messages work
 
 The app window runs all of this too, while it's open: you only need `skein gateway` to keep
 Skein reachable with the window closed."""
@@ -24,6 +25,9 @@ Skein reachable with the window closed."""
 
 def main(argv: list[str]) -> int:
     config = Config.load()
+    from ..starter_skills import install
+
+    install(config)
     config.ensure_dirs()
     store = GatewayStore(config.home)
     if argv[:1] in (["-h"], ["--help"], ["help"]):
@@ -33,6 +37,10 @@ def main(argv: list[str]) -> int:
         store.set_token(argv[0], argv[1].strip())
         print(f"Saved. Restart the app (or `skein gateway`) to connect to {argv[0].title()}.")
         return 0
+    if argv == ["voice"]:
+        from .. import voice
+
+        return 0 if voice.install() else 1
     if len(argv) == 2 and argv[0] == "remove" and argv[1] in PLATFORMS:
         store.remove(argv[1])
         print(f"Disconnected {argv[1].title()}.")
