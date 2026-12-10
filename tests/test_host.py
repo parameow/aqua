@@ -94,7 +94,7 @@ def test_chat_streams_through_and_counts_tokens(cloud):
     assert "".join(c["message"]["content"] for c in lines) == "Hello"
     path, sent = FakeOllama.seen[-1]
     # Our model and limits, whatever the request asked for.
-    assert path == "/api/chat" and sent["model"] == "skein" and sent["options"]["num_ctx"] == 16384
+    assert path == "/api/chat" and sent["model"] == "loom" and sent["options"]["num_ctx"] == 16384
     assert sent["options"]["num_predict"] == 4096 and sent["stream"] is True
     status, text = call(cloud["base"], "/v1/usage", "pro-key")
     usage = json.loads(text)
@@ -224,7 +224,9 @@ def test_claude_goes_through_with_the_real_library_and_is_metered(with_claude):
     import anthropic
 
     client = anthropic.Anthropic(base_url=with_claude["base"] + "/anthropic", api_key="pro-key", max_retries=0)
-    with client.messages.stream(model="claude-sonnet-5-5", max_tokens=100,
+    tools = [{"name": "read_file", "description": "Read a file", "input_schema": {"type": "object"}},
+             {"type": "web_search_20260318", "name": "web_search"}]
+    with client.messages.stream(model="claude-sonnet-5-5", max_tokens=100, tools=tools,
                                 messages=[{"role": "user", "content": "hi"}]) as stream:
         final = stream.get_final_message()
     assert final.content[0].text == "Streamed"
@@ -264,6 +266,9 @@ def test_claude_needs_a_plan_that_includes_it(with_claude):
     pro = anthropic.Anthropic(base_url=with_claude["base"] + "/anthropic", api_key="pro-key", max_retries=0)
     with pytest.raises(anthropic.BadRequestError):  # a model we can't price
         pro.messages.create(model="gpt-9", max_tokens=10, messages=[{"role": "user", "content": "hi"}])
+    with pytest.raises(anthropic.BadRequestError):  # built-in tools billed some other way
+        pro.messages.create(model="claude-sonnet-5-5", max_tokens=10, messages=[{"role": "user", "content": "hi"}],
+                            tools=[{"type": "code_execution_20250825", "name": "code_execution"}])
     assert not FakeAnthropic.seen
 
 

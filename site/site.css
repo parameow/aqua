@@ -448,3 +448,17 @@ kbd { font-family: inherit; font-size: .88em; }
   .site-header { position: static; }
   .copy { display: none; }
 }
+
+/* Pricing */
+.plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 32px; }
+.plan { background: var(--raised); border: 1px solid var(--line); border-radius: calc(var(--radius) * 2); padding: 24px; display: flex; flex-direction: column; gap: 8px; }
+.plan-pick { border-color: var(--brand-text); box-shadow: inset 0 0 0 1px var(--brand-text); }
+.plan h3 { margin: 0; font-size: 1.15rem; }
+.plan .price { margin: 0; display: flex; align-items: baseline; gap: 4px; }
+.plan .amount { font: 600 2.25rem/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+.plan .per { color: var(--muted); font-size: .95rem; }
+.plan-note { margin: 0; color: var(--muted); font-size: .95rem; }
+.plan ul { margin: 8px 0 16px; padding-left: 1.1em; display: grid; gap: 6px; font-size: .95rem; }
+.plan .btn { margin-top: auto; text-align: center; justify-content: center; }
+.plan .is-soon { opacity: .7; cursor: default; }
+.fine-print { margin-top: 20px; color: var(--muted); font-size: .9rem; max-width: 70ch; }

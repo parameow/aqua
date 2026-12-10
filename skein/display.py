@@ -163,7 +163,7 @@ def display_items(
                         thought = ""
                     # The reply's message, for 👍/👎 (only local models' replies can teach one).
                     items[-1]["msg"] = index
-                    if str((authors or {}).get(str(index), "")).startswith("ollama:"):
+                    if str((authors or {}).get(str(index), "")).startswith(("ollama:", "skein:")):
                         items[-1]["local"] = True
                         if (ratings or {}).get(str(index)):
                             items[-1]["rating"] = ratings[str(index)]

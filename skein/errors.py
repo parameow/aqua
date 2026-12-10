@@ -23,6 +23,10 @@ def friendly_error(e: BaseException, model: str) -> tuple[str, bool] | None:
         return str(e), False
     if isinstance(e, anthropic.AuthenticationError):
         return NO_CREDENTIALS, True
+    body = getattr(e, "body", None)
+    if isinstance(e, anthropic.APIStatusError) and isinstance(body, dict) and isinstance(body.get("error"), dict) \
+            and body["error"].get("type") == "skein_cloud":
+        return str(body["error"].get("message") or "Skein Cloud said no."), True
     if isinstance(e, anthropic.PermissionDeniedError):
         return f"Permission denied by the API: {e.message}", False
     if isinstance(e, anthropic.NotFoundError):

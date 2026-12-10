@@ -1333,3 +1333,59 @@ def test_archived_chats_and_projects_are_kept_and_forgotten(web):
     client.json("POST", "/api/session/delete", {"id": s.id})
     ui = client.json("GET", "/api/state")[1]["ui"]
     assert ui["archived"] == ["x"] and ui["projects"] == {"x": "Work"}
+
+
+def test_skein_account_and_the_hosted_model(config, workdir, tmp_path, monkeypatch):
+    """Add a key, switch to the Skein model on Skein Cloud, chat, and see the allowance go down."""
+    from skein import host as H
+
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-used")
+    replies = [[chunk("Hello from the Skein model."), final()]]
+    with running_app(config, workdir, replies) as (client, app, _):
+        status, a = client.json("GET", "/api/account")
+        assert status == 200 and a["open"] is False and a["has_key"] is False
+
+        settings = json.loads(json.dumps(H.DEFAULTS))
+        settings.update(ollama=client.fake.url, polar={"organization_id": "org", "api": "x"})
+        settings["plans"] = [{"name": "Free", "benefit_id": "b-free", "daily_tokens": 100_000, "claude_dollars": 0}]
+        good = {"free-key-1234": {"status": "granted", "organization_id": "org", "benefit_id": "b-free"}}
+        hst = H.Host(settings, H.Ledger(tmp_path / "host.db"), check=lambda s, k: good.get(k))
+        cloud = ThreadingHTTPServer(("127.0.0.1", 0), H.make_handler(hst))
+        threading.Thread(target=cloud.serve_forever, daemon=True).start()
+        try:
+            app.config.skein_cloud = f"http://127.0.0.1:{cloud.server_address[1]}"
+            # The page offers the Skein model, but there's no key yet.
+            assert client.json("GET", "/api/account")[1]["open"] is True
+            status, err = client.json("POST", "/api/account", {"key": "wrong-key"})
+            assert status == 400 and "isn't valid" in err["error"]
+            assert client.json("POST", "/api/account", {"key": "has spaces"})[0] == 400
+            status, a = client.json("POST", "/api/account", {"key": "free-key-1234"})
+            assert status == 200 and a["has_key"] and a["key_hint"] == "…1234"
+            assert a["usage"]["plan"] == "Free" and a["usage"]["allowance"] == 100_000
+            assert "free-key-1234" not in json.dumps(client.json("GET", "/api/account")[1])
+            assert "free-key-1234" not in json.dumps(client.json("GET", "/api/state")[1])
+
+            # Switch to the Skein model and chat through Skein Cloud.
+            assert client.json("POST", "/api/settings", {"provider": "skein"})[0] == 200
+            state = client.json("GET", "/api/state")[1]
+            assert state["config"]["provider"] == "skein" and state["config"]["model"] == "skein"
+            assert state["context"]["limit"] == 16384
+            client.json("POST", "/api/chat", {"text": "hi"})
+            state = client.wait_for(lambda s: not s["running"] and len(s["items"]) == 2)
+            assert "Hello from the Skein model." in json.dumps(state["items"][-1])
+            assert client.fake.requests[-1]["model"] == "loom"
+            assert client.json("GET", "/api/account")[1]["usage"]["used"] > 0
+            # Free plans don't include Claude: nothing to switch on, but the setting itself saves.
+            assert client.json("POST", "/api/settings", {"claude_from_plan": True})[0] == 200
+            assert app.config.claude_from_plan is True
+
+            # Forget the key: back to Claude with your own account.
+            status, a = client.json("POST", "/api/account", {"forget": True})
+            assert status == 200 and not a["has_key"]
+            assert app.config.provider == "anthropic" and app.config.claude_from_plan is False
+            assert not (app.config.home / "account.json").exists()
+        finally:
+            cloud.shutdown()
+            cloud.server_close()

@@ -16,7 +16,8 @@ remembers you between chats and gets better at what you ask for most.</p>
   Telegram and Discord.
 - **Runs on a schedule.** "Every Monday at 9, summarise my week" works.
 - **Leads a team.** It can hand jobs to Claude Code, ChatGPT's Codex, Gemini and Antigravity.
-- **Claude or fully local.** Use Claude, or a free model on your own computer with Ollama, and even
+- **Start in a minute.** The Skein model needs no API key and nothing to install: the free plan
+  only needs an email address. Or use Claude, a free model on your own computer with Ollama, or
   train your own.
 - **Knows what it costs.** A Billing page shows what Claude has cost you by day and month, and a
   monthly limit stops it before it goes over.
@@ -489,6 +490,56 @@ With Ollama, everything stays on your computer and costs nothing, but:
 The model needs tool-calling support. `qwen3` models work well; `ollama_num_ctx` (default 16384)
 sets how much of the conversation the model can see at once.
 
+## Plans: the Skein model and Skein Cloud
+
+The easiest way to start is the **Skein model**, which runs on Skein Cloud: nothing to install,
+no API key, no graphics card. Get a key (the free one only needs an email address), open
+**Skein account** (under **More**), paste it in and choose **Use the Skein model**.
+
+| Plan | Price | The Skein model | Claude included |
+|------|-------|-----------------|-----------------|
+| Free | $0 | 100,000 tokens a day (about 20 questions) | Use your own account |
+| Plus | $10 a month | 2 million tokens a day | $3 a month |
+| Pro | $50 a month | 5 million tokens a day | $25 a month |
+| Max | $100 a month | 10 million tokens a day | $60 a month |
+
+Every plan includes the whole app. On plans with Claude, switch on **Use Claude from my plan** on
+the Skein account page, then pick a Claude model as usual; Claude is counted at Anthropic's list
+prices against the plan. The Skein account page shows what's left today and this month, and
+**Check my setup** checks the key. Your key is kept in `~/.skein/account.json`, readable only by
+you, and never shown in full again.
+
+What's sent: your chat goes to Skein Cloud to be answered and isn't kept there; only how many
+tokens each key used is counted. Claude requests are passed on to Anthropic.
+
+### Run Skein Cloud yourself
+
+`skein host` turns a computer with a good graphics card into Skein Cloud. It runs a small server
+in front of Ollama: each request must carry a licence key from your [Polar](https://polar.sh)
+shop, each plan gets its allowances, and only chat goes in (Ollama itself stays private).
+
+1. **Make the model.** `skein model make`, and train it if you like (see below). It's served as
+   `loom` unless you change `model`.
+2. **Set up the shop.** In Polar, make one product per plan (Free at $0, then the paid ones as
+   monthly subscriptions), each with its own **License key** benefit. Polar handles payments,
+   sales tax and VAT.
+3. **Fill in `~/.skein/host.json`.** Run `skein host` once to write it, then add your Polar
+   organisation id and each plan's benefit id. Change the allowances there too
+   (`daily_tokens` for the Skein model, `claude_dollars` for Claude a month).
+4. **For plans with Claude,** set `SKEIN_CLOUD_ANTHROPIC_KEY` to an Anthropic API key before
+   starting. It stays on that computer.
+5. **Start it** with `skein host`, and put it on the internet with a
+   [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)
+   pointed at `http://127.0.0.1:8790` (it needs a domain on Cloudflare; no ports to open).
+6. **Point Skein at it:** set `CLOUD_URL`, `GET_KEY_URL` and `PLANS_URL` in `skein/cloud.py`, and the
+   checkout links in `site/site.js`. To try a server before that, set `"skein_cloud"` in
+   `~/.skein/config.json`.
+
+`skein host today` shows how many people used it today and how much. Keys are checked with Polar
+and remembered for an hour (a day if Polar can't be reached); only a hash of each key is stored,
+in `~/.skein/host.db`. One chat per key runs at a time, `parallel` sets how many the graphics
+card answers at once, and an address that tries too many wrong keys has to wait.
+
 ## Your own model
 
 Skein can make Qwen, a free open model by Alibaba, into a model of your own called **Loom**, in
@@ -558,12 +609,15 @@ takes the groups `plan`, `shell`, `files`, `web`, `memory`, `skills`, `team`, `s
 `review_every` is how many messages (or tool calls) pass between background learning reviews.
 `voice_model` picks the faster-whisper model (`tiny`, `base`, `small`, `medium`, `large-v3`).
 `monthly_limit` is the most Claude may cost in a month, in US dollars (0 means no limit).
+`"provider": "skein"` uses the Skein model on Skein Cloud, and `claude_from_plan` makes Claude come
+from your Skein plan instead of your own Anthropic account.
 `phone_access` turns on the phone app (Connections does this for you); phones use the app's port + 1
 (8643 by default).
 
 Other files in `~/.skein/`: `SOUL.md` (your instructions for Skein), `gateway.json` (bot tokens and
-who's allowed), `schedules.json` (scheduled tasks), `phones.json` (paired phones) and
-`spending.jsonl` (what each Claude request cost, for the Billing page).
+who's allowed), `schedules.json` (scheduled tasks), `phones.json` (paired phones),
+`account.json` (your Skein key) and `spending.jsonl` (what each Claude request cost, for the
+Billing page).
 
 `SKEIN_PROVIDER` and `SKEIN_MODEL` override the provider and model; `OLLAMA_HOST` points Skein at an
 Ollama server on another address. Other fields are in `skein/config.py`.

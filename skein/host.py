@@ -47,7 +47,7 @@ WEB_SEARCH_PRICE = 0.01  # dollars per search Claude runs
 DEFAULTS: dict = {
     "port": 8790,
     "ollama": "http://127.0.0.1:11434",
-    "model": "skein",          # the Ollama model to serve (yours, from `skein model`)
+    "model": "loom",           # the Ollama model to serve: yours, from `skein model`
     "num_ctx": 16384,          # context window every request gets
     "max_output": 4096,        # most tokens one reply may write
     "parallel": 2,             # chats the graphics card answers at once; others wait
@@ -451,6 +451,9 @@ class Host:
         if metered and (not isinstance(data, dict) or not isinstance(data.get("model"), str)
                         or billing.price_for(data["model"]) is None):
             raise HostError(400, "Skein Cloud only passes on Claude models it knows the price of.")
+        if isinstance(data, dict) and not allowed_extras(data):
+            raise HostError(400, "Skein Cloud passes on your own tools, web search and web fetch, "
+                                 "but not Anthropic's other built-in tools.")
         api_key = anthropic_key()
         if not api_key:
             raise HostError(503, "Claude isn't set up on Skein Cloud right now. Try again later.")
@@ -500,6 +503,23 @@ class Host:
     def _biggest(self) -> dict | None:
         plans = [p for p in self.settings.get("plans") or [] if isinstance(p, dict)]
         return max(plans, key=lambda p: int(p.get("daily_tokens") or 0)) if plans else None
+
+
+def allowed_extras(data: dict) -> bool:
+    """Only what's metered: your own tools plus web search and fetch. Anthropic's other
+    built-in tools (code running on their computers, MCP servers) are billed in other ways."""
+    if data.get("mcp_servers") or data.get("container"):
+        return False
+    tools = data.get("tools") or []
+    if not isinstance(tools, list):
+        return False
+    for t in tools:
+        if not isinstance(t, dict):
+            return False
+        kind = str(t.get("type") or "custom")
+        if kind != "custom" and not kind.startswith(("web_search_", "web_fetch_")):
+            return False
+    return True
 
 
 def tokens_in(chunk: dict) -> int:

@@ -53,7 +53,7 @@ def _turn_start(messages: list[dict], end: int) -> int:
 
 
 def _local(author: str) -> bool:
-    return author.startswith("ollama:")
+    return author.startswith(("ollama:", "skein:"))  # open models only, never Claude
 
 
 def examples_from(session: Session, tools: list[dict]) -> tuple[list[dict], int, int, int]:

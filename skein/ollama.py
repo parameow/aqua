@@ -151,33 +151,59 @@ def to_ollama_messages(system: str, messages: list[dict]) -> list[dict]:
 
 
 class OllamaBackend:
-    def __init__(self, config: Config, timeout: float = 600):
+    """Ollama on this computer, or (cloud=True) the Skein model on Skein Cloud, which
+    speaks the same chat format."""
+
+    def __init__(self, config: Config, timeout: float = 600, cloud: bool = False):
         self.config = config
-        self.host = normalize_host(config.ollama_host)
+        self.cloud = cloud
         self.timeout = timeout
-        # Talk to Ollama directly, never through an HTTP proxy.
-        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        if cloud:
+            from . import cloud as skein_cloud
+
+            self.host = skein_cloud.base_url(config)
+            self._opener = None  # the internet: use the system's certificates and proxy
+        else:
+            self.host = normalize_host(config.ollama_host)
+            # Talk to Ollama directly, never through an HTTP proxy.
+            self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     @property
     def model(self) -> str:
-        return self.config.ollama_model
+        return "skein" if self.cloud else self.config.ollama_model
 
     def _post(self, path: str, body: dict):
-        req = urllib.request.Request(
-            self.host + path,
-            data=json.dumps(body).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+        headers = {"Content-Type": "application/json"}
+        if self.cloud:
+            from . import cloud as skein_cloud
+
+            key = skein_cloud.key(self.config)
+            if not self.host:
+                raise OllamaError("Skein Cloud isn't open yet. Pick another model in Settings.")
+            if not key:
+                raise OllamaError("Add your Skein key on the Skein account page (More → Skein account) "
+                                  "to use the Skein model.")
+            headers["Authorization"] = f"Bearer {key}"
+            path = "/v1/chat"
+        req = urllib.request.Request(self.host + path, data=json.dumps(body).encode("utf-8"),
+                                     headers=headers, method="POST")
         try:
+            if self._opener is None:
+                from .gateway.net import urlopen
+
+                return urlopen(req, self.timeout)
             return self._opener.open(req, timeout=self.timeout)
         except urllib.error.HTTPError as e:
             try:
                 detail = json.loads(e.read().decode("utf-8", "replace")).get("error", "")
             except (ValueError, AttributeError):
                 detail = ""
+            if self.cloud:
+                raise OllamaError(detail or f"Skein Cloud answered {e.code}. Try again in a minute.") from e
             raise OllamaError(self._explain(e.code, detail)) from e
-        except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
+            if self.cloud:
+                raise OllamaError("Couldn't reach Skein Cloud. Check your internet connection.") from e
             raise OllamaError(
                 f"Can't reach Ollama at {self.host}. Make sure Ollama is running: open the Ollama "
                 "app (or run `ollama serve` in another terminal), then try again."
@@ -205,6 +231,10 @@ class OllamaBackend:
             "stream": True,
             "options": {"num_ctx": self.config.ollama_num_ctx},
         }
+        if self.cloud:
+            from .cloud import CONTEXT
+
+            body["options"] = {"num_ctx": CONTEXT}  # Skein Cloud sets its own limits
         raw = ""
         printed = 0
         thinking_open = False

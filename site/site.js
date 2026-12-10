@@ -1,3 +1,15 @@
+// Checkout links for each plan, from Polar. Until a plan has one, its button says "Coming soon".
+const CHECKOUT = { free: "", plus: "", pro: "", max: "" };
+document.querySelectorAll("[data-plan]").forEach((el) => {
+  const url = CHECKOUT[el.dataset.plan];
+  if (!url) return;
+  const a = document.createElement("a");
+  a.className = el.dataset.plan === "plus" ? "btn btn-primary" : "btn btn-quiet";
+  a.href = url;
+  a.textContent = el.dataset.plan === "free" ? "Get a free key" : "Choose " + el.closest(".plan").querySelector("h3").textContent;
+  el.replaceWith(a);
+});
+
 // Copy buttons for the install commands.
 document.querySelectorAll(".code").forEach((box) => {
   const code = box.querySelector("code");
