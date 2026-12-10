@@ -1251,3 +1251,34 @@ def test_model_test_run_from_the_app(web, monkeypatch):
             break
         time.sleep(0.05)
     assert state["log"][-1].startswith("Test passed")
+
+
+def test_steps_running_side_by_side_keep_their_own_output():
+    """Two helpers at once: each card gets its own live output and its own time."""
+    from types import SimpleNamespace
+
+    from skein.web.server import WebUI
+
+    events = []
+    bus = SimpleNamespace(emit=lambda kind, **kw: events.append((kind, kw)))
+    agent = SimpleNamespace(current_tool_id="", last_tool_id="", last_undoable=False)
+    ui = WebUI(SimpleNamespace(bus=bus, agent=agent))
+    for tool_id in ("a", "b"):
+        agent.current_tool_id = tool_id
+        ui.tool_call("delegate", {"helper": "claude", "task": "x"})
+    ui.tool_progress_for("a", "from a\n")
+    ui.tool_progress_for("b", "from b\n")
+    time.sleep(0.25)  # the batch timer sends what's waiting
+    ui._flush()
+    out = {}
+    for kind, kw in events:
+        if kind == "tool_output":
+            out[kw["id"]] = out.get(kw["id"], "") + kw["delta"]
+    assert out == {"a": "from a\n", "b": "from b\n"}
+    time.sleep(0.05)
+    agent.last_tool_id = "b"
+    ui.tool_result("delegate", "b done", False)
+    agent.last_tool_id = "a"
+    ui.tool_result("delegate", "a done", False)
+    results = [kw for kind, kw in events if kind == "tool_result"]
+    assert [r["id"] for r in results] == ["b", "a"] and all(r["elapsed"] >= 0.25 for r in results)

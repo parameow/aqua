@@ -5,7 +5,7 @@ mode, signed in with the user's own account:
 
     Claude       Claude Code      `claude -p`        (Anthropic)
     ChatGPT      Codex CLI        `codex exec`       (OpenAI)
-    Antigravity  Antigravity CLI  `agy -p`           (Google, experimental here)
+    Antigravity  Antigravity CLI  `agy -p`           (Google)
     Gemini       Gemini CLI       `gemini`           (Google)
 
 Skein (often a small local model) acts as the lead: it splits a job up, sends each
@@ -100,8 +100,8 @@ HELPERS: dict[str, Helper] = {
             account="a Google account",
             install_windows="irm https://antigravity.google/cli/install.ps1 | iex",
             install_posix="curl -fsSL https://antigravity.google/cli/install.sh | bash",
-            login_args=(),
-            experimental=True,
+            login_args=("login",),
+            # Its plan mode starts read-only but isn't guaranteed to stay that way.
             always_ask=True,
         ),
         Helper(
@@ -217,14 +217,20 @@ def build_command(
         argv = [exe, "--approval-mode", "yolo" if work else "plan", "--output-format", "json", *extra]
         return (argv + ["-p", task], None) if on_cmdline else (argv, task)
     if helper.key == "antigravity":
-        # Its print mode has been known to finish without printing anything when
-        # its output isn't a terminal, so it also writes the answer to a file.
-        prompt = (
-            f"{task}\n\nWhen you have finished, also write your complete final answer "
-            f"(the same text you reply with) to this file: {answer_file}"
-        )
-        argv = [exe, "--dangerously-skip-permissions", "--print-timeout", f"{timeout_min}m", *extra]
-        return (argv + ["-p", prompt], None) if _arg_safe(exe, prompt) else (argv + ["-p"], prompt)
+        # Headless mode with one JSON answer on stdout. It stops itself a minute before
+        # Skein would, so a slow job still comes back with what it had done.
+        seconds = timeout_min * 60
+        argv = [exe, *(["--dangerously-skip-permissions"] if work else ["--mode", "plan"]),
+                "--output-format", "json", "--print-timeout", f"{seconds - 60 if seconds > 120 else seconds}s",
+                *extra]
+        if on_cmdline:
+            return argv + ["-p", task], None
+        # Its print mode takes the prompt only as an argument, so a long one goes in a
+        # file next to the answer, in a folder it's allowed to read.
+        task_file = Path(answer_file).with_name("task.md")
+        task_file.write_text(task, encoding="utf-8")
+        return argv + ["--add-dir", str(task_file.parent), "-p",
+                       f"Your task is in this file. Read it and do what it says: {task_file}"], None
     raise HelperError(f"unknown helper {helper.key}")
 
 
@@ -260,11 +266,40 @@ def extract_answer(helper: Helper, stdout: str, answer_file: Path) -> tuple[str,
                 return str(err.get("message") if isinstance(err, dict) else err), True
             if "response" in data:
                 return str(data.get("response") or ""), False
-    if helper.key in ("chatgpt", "antigravity") and answer_file.is_file():
+    if helper.key == "antigravity":
+        data = _json_object(stdout)
+        if data is not None and "status" in data:
+            answer = str(data.get("response") or "").strip()
+            denied = [str(d.get("action") or d) if isinstance(d, dict) else str(d)
+                      for d in data.get("denied_actions") or []]
+            if denied:
+                answer += "\n\n(It wasn't allowed to: " + "; ".join(_short(d) for d in denied[:5]) + ")"
+            if data.get("finished_reason") == "print_timeout":
+                return "It ran out of time. What it had done so far:\n" + answer, True
+            if str(data.get("status")).upper() != "SUCCESS":
+                err = data.get("error")
+                err = err.get("message") if isinstance(err, dict) else err
+                return str(err or answer or f"it ended with status {data.get('status')}"), True
+            return answer, False
+    if helper.key == "chatgpt" and answer_file.is_file():
         text = answer_file.read_text(encoding="utf-8", errors="replace").strip()
         if text:
             return text, False
     return stdout.strip(), False
+
+
+# How long a helper may keep running after it has printed its whole answer.
+AFTER_ANSWER_GRACE = 30.0
+
+
+def _finished_json(path: Path) -> bool:
+    """Whether the file holds a complete JSON answer (one with a status)."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    data = _json_object(text) if text.rstrip().endswith("}") else None
+    return data is not None and "status" in data
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:
@@ -320,7 +355,7 @@ def progress_line(helper: Helper, line: str) -> str:
             elif block.get("type") == "text" and block.get("text", "").strip():
                 parts.append(_short(block["text"].strip().splitlines()[0]))
         return "\n".join(parts)
-    if helper.key == "gemini" and line.lstrip().startswith(("{", "}", '"')):
+    if helper.key in ("gemini", "antigravity") and (line[:1].isspace() or line.startswith(("{", "}", '"'))):
         return ""  # its JSON answer, shown once it's done
     return _short(line, 300)
 
@@ -387,6 +422,8 @@ def run(
             helper, exe, task, mode, workdir, str(answer_file), max(1, timeout // 60), extra
         )
         env = dict(os.environ, NO_COLOR="1")
+        if helper.key == "antigravity":
+            env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"  # no updating itself in the middle of a job
         out_path, err_path = tmpdir / "stdout.txt", tmpdir / "stderr.txt"
         started = time.monotonic()
         with open(out_path, "wb") as out_f, open(err_path, "wb") as err_f:
@@ -423,9 +460,18 @@ def run(
                         if shown:
                             progress(shown + "\n")
 
+            answered_at = None
             try:
                 while proc.poll() is None:
                     report()
+                    if helper.key == "antigravity":
+                        # Some versions hang on after printing their answer; give it a
+                        # moment to exit on its own, then take the answer and stop it.
+                        if answered_at is None and _finished_json(out_path):
+                            answered_at = time.monotonic()
+                        if answered_at is not None and time.monotonic() - answered_at > AFTER_ANSWER_GRACE:
+                            _kill_tree(proc)
+                            break
                     if cancelled():
                         reason = "stopped"
                         break
@@ -533,6 +579,9 @@ def prompt_section(config: Config) -> str:
         "the files involved, any constraints, and exactly what to report back.\n"
         "- Split big jobs into steps and give each step to the helper that suits it best. Pass "
         "results from one helper to the next in the task text.\n"
+        "- Helpers can work at the same time. When steps don't depend on each other (two reviews, "
+        "research while another helper builds), call delegate for each of them in the same reply and "
+        "they run side by side. When a step needs another's result, wait for that result first.\n"
         "- For anything important, have a second helper review the first one's work (mode look), "
         "then send fixes back.\n"
         "- Use mode look for questions and reviews, mode work only when files must change.\n"

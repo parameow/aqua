@@ -325,14 +325,22 @@ How it works:
   answers (questions, research, reviews). **work** may change files and run commands in one folder.
 - Skein asks you before any helper works in **work** mode. Read-only jobs run without asking,
   because the helpers enforce read-only themselves (Claude Code's plan mode, Codex's read-only
-  sandbox, Gemini's plan mode). Antigravity's CLI has no enforced read-only mode, so Skein asks
-  before every Antigravity job.
+  sandbox, Gemini's plan mode). Antigravity's plan mode starts read-only but isn't locked that
+  way, so Skein asks before every Antigravity job.
+- **Helpers can work at the same time.** When parts of a job don't depend on each other (two
+  reviews, or research while another helper builds), Skein sends them out together and they run
+  side by side, each with its own live card. When a step needs another's result, Skein waits for
+  it first. So *"have Antigravity draft the plan, Claude build it, then ChatGPT check it"* runs in
+  that order, while *"have Claude and ChatGPT both review this"* runs both at once.
 - A job stops after 30 minutes (`team_timeout`, in seconds) or when you press **Stop**.
-- Antigravity is marked experimental: its non-interactive mode has known bugs where it hangs or
-  prints nothing when another program runs it
+- Antigravity runs in its documented headless mode and answers in JSON, so Skein can tell a
+  finished job from a failed one or one that ran out of time, and says which actions it wasn't
+  allowed to take. Older versions could hang or print nothing when another program ran them
   ([#76](https://github.com/google-antigravity/antigravity-cli/issues/76),
-  [#318](https://github.com/google-antigravity/antigravity-cli/issues/318)), so Skein also asks it
-  to write its answer to a file. If it misbehaves, use Gemini for Google's models instead.
+  [#318](https://github.com/google-antigravity/antigravity-cli/issues/318)). Skein starts it with
+  no input attached, turns off its self-updates during a job, stops it 30 seconds after it has
+  answered if it doesn't exit by itself, and stops it a minute before the job's time limit so you
+  still get what it had done. If it misbehaves, update it (run the install again) or use Gemini.
 - Helpers start fresh each time and can't see your chat with Skein, so Skein writes them complete
   instructions.
 
@@ -538,7 +546,6 @@ The tests use a scripted fake client, so they need no API key.
 ## Roadmap
 
 - More places to message it from (Slack, WhatsApp, Signal)
-- Run several helpers at the same time on independent parts of a job
 - Let helpers continue an earlier job instead of starting fresh
 
 ## Credits
@@ -549,4 +556,6 @@ voice messages, `skein doctor` and the starter skills) are modelled on
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research, used under the MIT
 licence. Training uses [Qwen](https://huggingface.co/Qwen) (Apache 2.0),
 [Transformers](https://github.com/huggingface/transformers) and [PEFT](https://github.com/huggingface/peft),
-and [llama.cpp](https://github.com/ggml-org/llama.cpp)'s converter (MIT).
+and [llama.cpp](https://github.com/ggml-org/llama.cpp)'s converter (MIT). The helpers' logos come
+from [Simple Icons](https://simpleicons.org) (CC0); they are trademarks of Anthropic, OpenAI and
+Google, shown only to say whose agent is doing the work.
