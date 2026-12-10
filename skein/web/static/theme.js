@@ -16,6 +16,11 @@
     t = localStorage.getItem("skein-theme");
     if (localStorage.getItem("skein-side") === "\"collapsed\"" || localStorage.getItem("skein-side") === "collapsed") document.documentElement.dataset.side = "collapsed";
     w = parseInt(localStorage.getItem("skein-side-w"), 10);
+    // Accent colour and text size, from Settings → Appearance.
+    var a = (localStorage.getItem("skein-accent") || "").replace(/"/g, "");
+    var z = (localStorage.getItem("skein-size") || "").replace(/"/g, "");
+    if (/^(blue|violet|amber|rose|slate)$/.test(a)) document.documentElement.dataset.accent = a;
+    if (/^(small|large|larger)$/.test(z)) document.documentElement.dataset.size = z;
   } catch (e) {}
   if (t) t = t.replace(/"/g, "");
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;

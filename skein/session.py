@@ -79,6 +79,8 @@ class Session:
         # Reasoning a local model showed, by the index of its assistant message.
         # (Claude's reasoning is kept in its own blocks.)
         self.thinking: dict[str, str] = {}
+        # Where the chat happens: "" (the app or terminal), "telegram", "discord" or "schedule".
+        self.source: str = ""
 
     @property
     def path(self) -> Path:
@@ -97,6 +99,7 @@ class Session:
             "messages": self.messages,
             "tool_times": self.tool_times,
             "thinking": self.thinking,
+            "source": self.source,
         }
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -113,6 +116,7 @@ class Session:
         s.system = data.get("system", "")
         s.tool_times = data.get("tool_times") or {}
         s.thinking = data.get("thinking") or {}
+        s.source = data.get("source") or ""
         s.cwd = data.get("cwd") or folder_from_prompt(s.system)
         return s
 

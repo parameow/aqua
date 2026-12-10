@@ -12,6 +12,9 @@ and the old ``AQUA_*`` environment variables still work.
             USER.md      what the agent knows about you
         skills/<name>/SKILL.md
         sessions/<id>.json
+        SOUL.md          optional: your own instructions for how Skein should behave
+        gateway.json     Telegram and Discord connections (bot tokens; readable by you only)
+        schedules.json   scheduled tasks
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from pathlib import Path
 
 DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_OLLAMA_MODEL = "qwen3:8b"
+SOUL_LIMIT = 4000
 
 
 def env(name: str) -> str | None:
@@ -76,6 +80,13 @@ class Config:
     team: dict = field(default_factory=dict)
     # The folder the app window last worked in (empty: your home folder).
     ui_cwd: str = ""
+    # How Skein talks: default, concise, friendly, teacher, technical, creative or playful.
+    # Your own instructions go in ~/.skein/SOUL.md. Both apply from the next new chat.
+    personality: str = "default"
+    # Groups of tools to switch off: shell, files, web, memory, skills, team, schedule, recall.
+    disabled_tools: list = field(default_factory=list)
+    # Your own slash commands: {"standup": "Summarise what I worked on yesterday"}.
+    quick_commands: dict = field(default_factory=dict)
 
     @property
     def home(self) -> Path:
@@ -92,6 +103,19 @@ class Config:
     @property
     def sessions_dir(self) -> Path:
         return self.home / "sessions"
+
+    @property
+    def soul_path(self) -> Path:
+        return self.home / "SOUL.md"
+
+    def soul(self) -> str:
+        try:
+            return self.soul_path.read_text(encoding="utf-8").strip()[:SOUL_LIMIT]
+        except OSError:
+            return ""
+
+    def tool_enabled(self, group: str) -> bool:
+        return group not in (self.disabled_tools or [])
 
     def ensure_dirs(self) -> None:
         for d in (self.memories_dir, self.skills_dir, self.sessions_dir):

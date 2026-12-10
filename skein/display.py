@@ -37,6 +37,13 @@ def _summary(name: str, args: dict) -> str:
 
         helper = HELPERS.get(args.get("helper", ""))
         return f"{helper.name if helper else args.get('helper', '')}: {args.get('task', '')}"
+    if name == "schedule":
+        action = args.get("action", "")
+        if action == "create":
+            return f"{args.get('name') or args.get('task', '')}, {args.get('when', '')}".strip(", ")
+        return f"{action} {args.get('id', '')}".strip()
+    if name == "recall":
+        return args.get("query", "")
     if name in ("skill_view", "skill_manage"):
         return f"{args.get('action', 'view')} {args.get('name', '')}".strip()
     return ", ".join(f"{k}={v!r}" for k, v in args.items())

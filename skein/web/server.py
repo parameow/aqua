@@ -13,6 +13,7 @@ they can't drive the agent.
 from __future__ import annotations
 
 import argparse
+import datetime
 import dataclasses
 import hashlib
 import json
@@ -31,7 +32,12 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .. import __version__, team
-from ..config import Config
+from ..background import RESERVED_COMMANDS, Background
+from ..config import SOUL_LIMIT, Config
+from ..gateway.store import PLATFORMS
+from ..prompt import PERSONALITIES
+from ..schedule import parse_when, describe, next_run
+from ..tools import TOOL_GROUPS
 from ..display import display_items, export_filename, export_markdown, summarize_args, tool_meta
 from ..errors import friendly_error
 from ..ollama import OllamaError, list_models, normalize_host
@@ -245,6 +251,8 @@ class App:
         # Things to tell the model with the next message (e.g. "the user undid a change").
         self.pending_notes: list[str] = []
         self.agent = self._make_agent()
+        # Telegram, Discord and scheduled tasks. main() starts it; tests start it themselves.
+        self.background = Background(config, emit=self.bus.emit)
 
     def _client_for(self):
         if self.config.provider == "ollama":
@@ -530,6 +538,25 @@ class App:
             allowed["approvals"] = updates["approvals"]
         if isinstance(updates.get("show_thinking"), bool):
             allowed["show_thinking"] = updates["show_thinking"]
+        if "personality" in updates:
+            if updates["personality"] not in PERSONALITIES:
+                raise ValueError(f"personality must be one of {', '.join(PERSONALITIES)}")
+            allowed["personality"] = updates["personality"]
+        if "disabled_tools" in updates:
+            off = updates["disabled_tools"]
+            if not isinstance(off, list) or any(g not in TOOL_GROUPS for g in off):
+                raise ValueError(f"disabled_tools must list some of {', '.join(TOOL_GROUPS)}")
+            allowed["disabled_tools"] = sorted(set(off))
+        if "quick_commands" in updates:
+            allowed["quick_commands"] = _check_quick_commands(updates["quick_commands"])
+        if "soul" in updates:
+            soul = str(updates["soul"] or "").strip()
+            if len(soul) > SOUL_LIMIT:
+                raise ValueError(f"Keep your instructions under {SOUL_LIMIT} characters")
+            if soul:
+                self.config.soul_path.write_text(soul + "\n", encoding="utf-8")
+            elif self.config.soul_path.exists():
+                self.config.soul_path.unlink()
         restart = False
         if updates.get("provider") in ("anthropic", "ollama") and updates["provider"] != self.config.provider:
             allowed["provider"] = updates["provider"]
@@ -550,6 +577,91 @@ class App:
         if restart:
             self.new_session()
 
+    # -- Telegram, Discord and scheduled tasks ---------------------------------------
+
+    def gateway_state(self) -> dict:
+        return {"active": self.background.active, **self.background.gateway.public()}
+
+    def gateway_action(self, action: str, body: dict) -> dict:
+        gw = self.background.gateway
+        store = gw.store
+        platform = str(body.get("platform") or "")
+        if action in ("token", "remove", "reconnect", "forget") and platform not in PLATFORMS:
+            raise ValueError("platform must be telegram or discord")
+        if action == "token":
+            token = "".join(str(body.get("token") or "").split())
+            pattern = r"\d{5,}:[A-Za-z0-9_-]{30,}" if platform == "telegram" else r"[A-Za-z0-9._-]{50,}"
+            if not re.fullmatch(pattern, token):
+                where = "@BotFather in Telegram" if platform == "telegram" else "the Discord Developer Portal (Bot → Reset Token)"
+                raise ValueError(f"That doesn't look like a {platform.title()} bot token. Copy it again from {where}.")
+            store.set_token(platform, token)
+        elif action == "remove":
+            store.remove(platform)
+        elif action == "allow":
+            hit = store.approve(str(body.get("code") or ""))
+            if hit is None:
+                raise ValueError("No request with that code. It may have expired; ask them to message again.")
+            gw.send_to(f"{hit['platform']}:{hit['chat_id']}",
+                       "You're in! Talk to me like you would in the app. Send /help to see what I can do.")
+        elif action == "deny":
+            if not store.deny(str(body.get("code") or "")):
+                raise ValueError("No request with that code.")
+        elif action == "forget":
+            if not store.forget(platform, str(body.get("user_id") or "")):
+                raise ValueError("They weren't on the list.")
+        elif action != "reconnect":
+            raise ValueError("unknown action")
+        if action in ("token", "remove", "reconnect") and self.background.active:
+            gw.restart(platform)
+        self.bus.emit("gateway")
+        return self.gateway_state()
+
+    def schedules_state(self) -> dict:
+        gw = self.background.gateway.public()
+        targets = [{"value": "app", "label": "The app"}]
+        for p in PLATFORMS:
+            if gw["configured"].get(p) and gw["home"].get(p):
+                targets.append({"value": p, "label": p.title()})
+        return {"active": self.background.active, "jobs": self.background.schedules_public(), "targets": targets}
+
+    def schedule_action(self, action: str, body: dict) -> dict:
+        store = self.background.schedules
+        job_id = str(body.get("id") or "")
+        if action == "check":
+            spec = parse_when(str(body.get("when") or ""))
+            nxt = next_run(spec, datetime.datetime.now())
+            return {"describe": describe(spec), "next_run": nxt.isoformat() if nxt else None}
+        if action == "save":
+            deliver = str(body.get("deliver") or "app")
+            if deliver.split(":")[0] not in ("app", *PLATFORMS):
+                raise ValueError("deliver must be app, telegram or discord")
+            if job_id:
+                job = store.get(job_id)
+                if job is None:
+                    raise ValueError("No such scheduled task")
+                changes = {"name": " ".join(str(body.get("name") or job["name"]).split())[:80],
+                           "prompt": str(body.get("prompt") or "").strip()[:4000], "deliver": deliver}
+                if str(body.get("when") or "").strip() != job["when"]:
+                    changes["when"] = str(body.get("when") or "")
+                store.update(job_id, **changes)
+            else:
+                store.add(str(body.get("name") or ""), str(body.get("prompt") or ""), str(body.get("when") or ""), deliver)
+        elif action == "delete":
+            if not store.delete(job_id):
+                raise ValueError("No such scheduled task")
+        elif action == "toggle":
+            if store.update(job_id, enabled=bool(body.get("enabled"))) is None:
+                raise ValueError("No such scheduled task")
+        elif action == "run":
+            if store.get(job_id) is None:
+                raise ValueError("No such scheduled task")
+            if not self.background.scheduler.run_now(job_id):
+                raise ValueError("It's already running")
+        else:
+            raise ValueError("unknown action")
+        self.bus.emit("schedules")
+        return self.schedules_state()
+
     # -- state ------------------------------------------------------------------
 
     def sessions(self, limit: int = 300) -> list[dict]:
@@ -563,9 +675,11 @@ class App:
                     data = json.loads(path.read_text(encoding="utf-8"))
                     first = next((m.get("content") for m in data.get("messages", [])
                                   if m.get("role") == "user" and isinstance(m.get("content"), str)), "")
-                    cached = (mtime, data.get("title") or "Untitled", " ".join(str(first).split())[:160])
+                    cached = (mtime, data.get("title") or "Untitled", " ".join(str(first).split())[:160],
+                              data.get("source") or "")
                     self._session_cache[sid] = cached
-                out.append({"id": sid, "title": cached[1], "snippet": cached[2], "updated": mtime})
+                out.append({"id": sid, "title": cached[1], "snippet": cached[2], "updated": mtime,
+                            "source": cached[3]})
             except (OSError, ValueError):
                 continue
         return out
@@ -588,7 +702,15 @@ class App:
                 "web_tools": cfg.web_tools,
                 "ollama_host": cfg.ollama_host,
                 "ollama_num_ctx": cfg.ollama_num_ctx,
+                "personality": cfg.personality,
+                "disabled_tools": list(cfg.disabled_tools or []),
+                "quick_commands": dict(cfg.quick_commands or {}),
+                "soul": cfg.soul(),
             },
+            "personalities": list(PERSONALITIES),
+            "tool_groups": TOOL_GROUPS,
+            "soul_limit": SOUL_LIMIT,
+            "background": self.background.active,
             "cwd": str(agent.cwd),
             "cwd_display": display_path(agent.cwd),
             "home": str(Path.home()),
@@ -596,7 +718,7 @@ class App:
             "context": {"tokens": agent.context_tokens, "limit": limit},
             "price": next((m["price"] for m in CLAUDE_MODELS if m["name"] == cfg.model), None)
             if cfg.provider != "ollama" else None,
-            "session": {"id": agent.session.id, "title": agent.session.title},
+            "session": {"id": agent.session.id, "title": agent.session.title, "source": agent.session.source},
             "items": display_items(agent.session.messages, agent.session.tool_times,
                                    agent.session.thinking, agent.checkpoints.states()),
             "ui": self.ui_state(),
@@ -608,6 +730,23 @@ class App:
             },
             "skills": [{"name": s.name, "description": s.description} for s in agent.skills.list()],
         }
+
+
+def _check_quick_commands(value) -> dict:
+    if not isinstance(value, dict) or len(value) > 30:
+        raise ValueError("quick_commands must be up to 30 name → instructions pairs")
+    out = {}
+    for name, prompt in value.items():
+        name = str(name).strip().lstrip("/").lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,23}", name):
+            raise ValueError(f"/{name} can't be a command name: use letters, numbers, - and _ (up to 24)")
+        if name in RESERVED_COMMANDS:
+            raise ValueError(f"/{name} is already a built-in command")
+        prompt = str(prompt or "").strip()
+        if not prompt or len(prompt) > 2000:
+            raise ValueError(f"/{name} needs instructions (up to 2000 characters)")
+        out[name] = prompt
+    return out
 
 
 def _check_images(value) -> list[dict]:
@@ -823,6 +962,10 @@ def make_handler(app: App, token: str, port: int):
                     return self._image(query)
                 if url.path == "/api/team":
                     return self._json({"helpers": team.status(app.config), "can_open_windows": team.IS_WINDOWS})
+                if url.path == "/api/gateway":
+                    return self._json(app.gateway_state())
+                if url.path == "/api/schedules":
+                    return self._json(app.schedules_state())
                 if url.path == "/api/skill":
                     name = (query.get("name") or [""])[0]
                     try:
@@ -861,6 +1004,10 @@ def make_handler(app: App, token: str, port: int):
                 return self._error(400, f"That didn't work: {e}")
 
         def _post(self, path: str, body: dict) -> None:
+            if path.startswith("/api/gateway/"):
+                return self._json(app.gateway_action(path.rsplit("/", 1)[1], body))
+            if path.startswith("/api/schedule/"):
+                return self._json(app.schedule_action(path.rsplit("/", 1)[1], body))
             if path == "/api/chat":
                 text = str(body.get("text") or "").strip()
                 images = _check_images(body.get("images"))
@@ -1131,6 +1278,8 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"Skein {__version__} is running at http://127.0.0.1:{args.port}")
     print("Keep this window open while you use Skein. Close it (or press Ctrl+C) to stop.")
+    if not app.background.start():
+        print("Telegram, Discord and scheduled tasks are being run by another copy of Skein (skein gateway).")
     if not args.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
@@ -1139,6 +1288,7 @@ def main(argv: list[str] | None = None) -> int:
         pass
     finally:
         app.stop()
+        app.background.stop()
         server.server_close()
         time.sleep(0.1)
     return 0
