@@ -1,8 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Skein">
-  <!-- Skein: a hank of yarn, three strands twisted into a loop, in jade tones that read on light and dark. -->
-  <g fill="none" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M32.0 32.0C16.0 21.5 1.6 30.5 10.8 45.2C20.0 60.0 34.4 51.0 32.0 32.0C29.6 13.0 44.0 4.0 53.2 18.8C62.4 33.5 48.0 42.5 32.0 32.0Z" stroke="#9fc7b8"/>
-    <path d="M32.0 32.0C18.9 26.1 4.4 35.1 10.8 45.2C17.2 55.4 31.6 46.4 32.0 32.0C32.4 17.6 46.8 8.6 53.2 18.8C59.6 28.9 45.1 37.9 32.0 32.0Z" stroke="#4b8a76"/>
-    <path d="M32.0 32.0C21.7 30.6 7.3 39.7 10.8 45.2C14.3 50.8 28.7 41.8 32.0 32.0C35.3 22.2 49.7 13.2 53.2 18.8C56.7 24.3 42.3 33.4 32.0 32.0Z" stroke="#2f6b5b"/>
-  </g>
+  <!-- Skein: a needle and its thread, wrapped once round it. One colour that reads on light and dark. -->
+  <defs>
+    <clipPath id="cb"><path d="M8.79 47.52 L20.81 35.50 L28.44 43.13 L16.42 55.15Z"/></clipPath>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/>
+      <path d="M44 20 L49.6 14.4" stroke="#000" stroke-width="2.3" stroke-linecap="round"/></mask>
+    <mask id="under" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/>
+      <path d="M10 54 L50 14" stroke="#000" stroke-width="10.6" clip-path="url(#cb)"/></mask>
+  </defs>
+  <path d="M10 54 L50 14" stroke="#4f8c78" stroke-width="7" stroke-linecap="round" mask="url(#cut)"/>
+  <path d="M47 17 C60 30 42 38 30 36 C18 34 12 44 22 54 C26 58 34 58 40 54" fill="none" stroke="#4f8c78" stroke-width="3.6" stroke-linecap="round" mask="url(#under)"/>
 </svg>

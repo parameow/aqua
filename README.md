@@ -117,7 +117,7 @@ green-black (dark, the default) or the same colours flipped (light); switch with
 - **Drag the edge of the chat list** to make it wider or narrower; double-click the edge to reset.
 - **Memory** is searchable and every entry can be edited. **Skills** can be written and edited by
   hand, with a live preview. **Team** shows who's ready and how to set up the rest.
-- **Settings:** light, dark or system theme, an accent colour, text size, Ollama or Claude, effort,
+- **Settings:** light, dark or system theme, the Silk or Plain background, an accent colour, text size, Ollama or Claude, effort,
   web tools, the Ollama address and context size, and an optional notification when a long reply
   finishes in the background. Changes apply straight away; there's no Save button. See
   [Make it your own](#make-it-your-own) for personality, your own instructions and more.
@@ -158,8 +158,11 @@ In **Settings**:
 - **Your commands:** shortcuts of your own. Add `/standup` → *"Summarise what I worked on yesterday
   from my git commits"* and typing `/standup` sends the whole thing. They also work from Telegram and
   Discord.
-- **Accent colour** (jade, blue, violet, amber, rose or slate) and **text size** (small to larger).
-  These are kept per browser.
+- **Background:** **Silk** (the default) is frosted glass over soft silk ribbons, in steel blue, in
+  both light and dark. **Plain** is the flat jade look. Both follow the light, dark or system theme.
+- **Accent colour** (jade, blue, violet, amber, rose, slate or steel) and **text size** (small to
+  larger). Silk brings steel and Plain brings jade, unless you pick another colour. These are kept
+  per browser.
 
 #### The name, colours and logo
 
@@ -168,9 +171,9 @@ these files in `~/.skein/brand/` (on Windows, `%USERPROFILE%\.skein\brand\`) and
 
 | File | What it changes |
 |---|---|
-| `brand.css` | Colours and fonts. Set only the variables you want from [`skein/web/static/brand.css`](skein/web/static/brand.css), e.g. `:root { --brand: #e0662f; --brand-ink: #fff; }`. Tints, shadows and hover colours are mixed from them, and anything you leave out keeps Skein's default in both light and dark. Primary buttons use `--action` (the text colour by default); add `--action: var(--brand); --action-ink: var(--brand-ink);` for buttons in your brand colour |
+| `brand.css` | Colours and fonts. Set only the variables you want from [`skein/web/static/brand.css`](skein/web/static/brand.css), e.g. `:root { --brand: #e0662f; --brand-ink: #fff; }`. Tints, shadows and hover colours are mixed from them, and anything you leave out keeps Skein's default in both light and dark. Primary buttons use `--action` (the text colour by default); add `--action: var(--brand); --action-ink: var(--brand-ink);` for buttons in your brand colour. A custom `brand.css` starts in the Plain look so your colours show; add `--look: silk;` to `:root` to start in Silk instead |
 | `brand.js` | Name, tagline, input placeholder and the four starter suggestions (`window.BRAND = {...}`) |
-| `logo.svg` | The logo in the sidebar and next to replies |
+| `logo.svg` | The logo in the sidebar and next to replies (it's used for the steel accent too) |
 | `favicon.png` | The browser tab icon |
 
 Start by copying the matching file from `skein/web/static/` and editing it.

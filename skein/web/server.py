@@ -1342,6 +1342,9 @@ def make_handler(app: App, token: str, port: int):
             file = None
             if name in BRAND_FILES and (brand_dir / name).is_file():
                 file = brand_dir / name
+            elif name == "logo-steel.svg" and (brand_dir / "logo.svg").is_file():
+                # The steel accent swaps in a steel logo; a custom logo stays as it is.
+                file = brand_dir / "logo.svg"
             elif (STATIC / name).is_file():
                 file = STATIC / name
             if file is None:

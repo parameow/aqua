@@ -19,8 +19,16 @@
     // Accent colour and text size, from Settings → Appearance.
     var a = (localStorage.getItem("skein-accent") || "").replace(/"/g, "");
     var z = (localStorage.getItem("skein-size") || "").replace(/"/g, "");
-    if (/^(blue|violet|amber|rose|slate)$/.test(a)) document.documentElement.dataset.accent = a;
+    if (/^(blue|violet|amber|rose|slate|steel)$/.test(a)) document.documentElement.dataset.accent = a;
     if (/^(small|large|larger)$/.test(z)) document.documentElement.dataset.size = z;
+    // The look: silk (frosted) or plain. With no choice saved, the brand's --look decides; Silk
+    // brings the steel accent unless another colour was picked.
+    var l = (localStorage.getItem("skein-look") || "").replace(/"/g, "");
+    if (!l) l = getComputedStyle(document.documentElement).getPropertyValue("--look").trim();
+    if (l === "silk") {
+      document.documentElement.dataset.look = "silk";
+      if (localStorage.getItem("skein-accent") === null) document.documentElement.dataset.accent = "steel";
+    }
   } catch (e) {}
   if (t) t = t.replace(/"/g, "");
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
@@ -30,5 +38,6 @@
   var dark = document.documentElement.dataset.theme === "dark" ||
     (!document.documentElement.dataset.theme && typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches);
   var meta = document.getElementById ? document.getElementById("themeColor") : null;
-  if (meta) meta.setAttribute("content", dark ? "#121715" : "#e3e2da");
+  var silk = document.documentElement.dataset.look === "silk";
+  if (meta) meta.setAttribute("content", silk ? (dark ? "#0f1318" : "#c9d0d6") : (dark ? "#121715" : "#e3e2da"));
 })();

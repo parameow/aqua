@@ -24,6 +24,10 @@
 
   --radius: 6px;                 /* cards; controls are 4px, floating panels 8px */
 
+  /* The look Skein starts in: silk (frosted, with the steel accent) or plain. A custom
+     brand.css without this line starts plain, so its own colours show. */
+  --look: silk;
+
   /* Light theme: green-black ink on bone. */
   --bg: #eceae3;                 /* the canvas behind the conversation */
   --raised: #f5f4ef;             /* cards, the composer, panels */
