@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+import json
+import os
+import stat
+import sys
+import textwrap
+import threading
+import time
+
+import pytest
+
+from aqua import team
+from aqua.prompt import build_system_prompt
+from aqua.tools import ToolContext, build_registry
+
+# A stand-in for each helper's CLI. It logs how it was called, then answers the
+# way the real tool does: JSON on stdout (claude, gemini), the -o file (codex),
+# or a file named in the prompt (antigravity).
+FAKE = textwrap.dedent(
+    """\
+    #!{python}
+    import json, os, re, sys, time
+    kind = {kind!r}
+    args = sys.argv[1:]
+    stdin = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
+    with open(os.environ["FAKE_LOG"], "a") as f:
+        f.write(json.dumps({{"kind": kind, "args": args, "stdin": stdin, "cwd": os.getcwd()}}) + "\\n")
+    behaviour = os.environ.get("FAKE_BEHAVIOUR", "ok")
+    if behaviour == "sleep":
+        time.sleep(60)
+    if behaviour == "auth":
+        print("Error: please log in first", file=sys.stderr)
+        sys.exit(1)
+    prompt = args[-1] if args and args[-1] not in ("-",) and not args[-1].startswith("-") else stdin
+    if kind == "claude":
+        print(json.dumps({{"type": "result", "is_error": False, "result": "claude says hi"}}))
+    elif kind == "codex":
+        out = args[args.index("-o") + 1]
+        print("progress noise")
+        open(out, "w").write("codex did it")
+    elif kind == "gemini":
+        if behaviour == "error":
+            print(json.dumps({{"error": {{"message": "quota exceeded"}}}}))
+            sys.exit(1)
+        print(json.dumps({{"response": "gemini says hi", "stats": {{}}}}))
+    elif kind == "agy":
+        path = re.search(r"to this file: (.+)$", args[args.index("-p") + 1].strip()).group(1)
+        open(path, "w").write("antigravity answer")
+    """
+)
+
+
+@pytest.fixture
+def fakes(config, tmp_path, monkeypatch):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    log = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("FAKE_LOG", str(log))
+    keys = {"claude": "claude", "chatgpt": "codex", "gemini": "gemini", "antigravity": "agy"}
+    for key, kind in keys.items():
+        path = bindir / kind
+        path.write_text(FAKE.format(python=sys.executable, kind=kind))
+        path.chmod(path.stat().st_mode | stat.S_IEXEC)
+        config.team[key] = {"command": str(path)}
+
+    def calls():
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    return calls
+
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="fake CLIs are POSIX scripts")
+
+
+def test_claude_look(config, workdir, fakes):
+    out = team.run("claude", "What is in this folder?", "look", str(workdir), config)
+    assert out.startswith("Claude finished") and out.endswith("claude says hi")
+    (call,) = fakes()
+    args = call["args"]
+    assert args[:3] == ["-p", "--output-format", "json"]
+    assert args[args.index("--permission-mode") + 1] == "plan"
+    assert "What is in this folder?" in args[-1] and team.LOOK_RULE in args[-1]
+    assert os.path.samefile(call["cwd"], workdir)
+
+
+def test_codex_work(config, workdir, fakes):
+    out = team.run("chatgpt", "Make a README", "work", str(workdir), config)
+    assert out.endswith("codex did it")
+    args = fakes()[0]["args"]
+    assert args[0] == "exec" and "--skip-git-repo-check" in args
+    assert args[args.index("-s") + 1] == "workspace-write"
+    assert args[args.index("-C") + 1] == str(workdir)
+    assert args[-1] == "Make a README"  # no read-only rule in work mode
+
+
+def test_long_task_goes_through_stdin(config, workdir, fakes):
+    task = "x" * (team.MAX_ARG_PROMPT + 10)
+    team.run("chatgpt", task, "work", str(workdir), config)
+    call = fakes()[0]
+    assert call["args"][-1] == "-" and call["stdin"] == task
+
+
+def test_gemini_answer_and_error(config, workdir, fakes, monkeypatch):
+    out = team.run("gemini", "Summarise", "look", str(workdir), config)
+    assert out.endswith("gemini says hi")
+    args = fakes()[0]["args"]
+    assert args[args.index("--approval-mode") + 1] == "plan"
+    monkeypatch.setenv("FAKE_BEHAVIOUR", "error")
+    with pytest.raises(team.HelperError, match="quota exceeded"):
+        team.run("gemini", "Summarise", "look", str(workdir), config)
+
+
+def test_antigravity_answer_file(config, workdir, fakes):
+    out = team.run("antigravity", "Build it", "work", str(workdir), config)
+    assert out.endswith("antigravity answer")
+    assert "--dangerously-skip-permissions" in fakes()[0]["args"]
+
+
+def test_sign_in_hint(config, workdir, fakes, monkeypatch):
+    monkeypatch.setenv("FAKE_BEHAVIOUR", "auth")
+    with pytest.raises(team.HelperError, match="Sign in"):
+        team.run("claude", "hi", "look", str(workdir), config)
+
+
+def test_not_installed(config, workdir, monkeypatch):
+    monkeypatch.setattr(team, "find_executable", lambda h, c: None)
+    with pytest.raises(team.HelperError, match="Team panel"):
+        team.run("claude", "hi", "look", str(workdir), config)
+
+
+def test_timeout_kills_helper(config, workdir, fakes, monkeypatch):
+    monkeypatch.setenv("FAKE_BEHAVIOUR", "sleep")
+    config.team_timeout = 1
+    start = time.monotonic()
+    with pytest.raises(team.HelperError, match="didn't finish"):
+        team.run("claude", "hi", "look", str(workdir), config)
+    assert time.monotonic() - start < 15
+
+
+def test_stop_button(config, workdir, fakes, monkeypatch):
+    monkeypatch.setenv("FAKE_BEHAVIOUR", "sleep")
+    stop = threading.Event()
+    threading.Timer(0.5, stop.set).start()
+    start = time.monotonic()
+    with pytest.raises(KeyboardInterrupt):
+        team.run("claude", "hi", "look", str(workdir), config, cancelled=stop.is_set)
+    assert time.monotonic() - start < 15
+
+
+def test_delegate_tool_approvals(config, workdir, fakes, memory, skills):
+    registry = build_registry(memory, skills)
+    asked = []
+
+    def approve(desc):
+        asked.append(desc)
+        return True
+
+    ctx = ToolContext(config=config, cwd=workdir, approve=approve)
+    out, err = registry.run("delegate", {"helper": "claude", "task": "look around"}, ctx)
+    assert not err and "claude says hi" in out and asked == []  # read-only: no prompt
+    out, err = registry.run("delegate", {"helper": "claude", "task": "fix it", "mode": "work"}, ctx)
+    assert not err and "can change files" in asked[-1]
+    registry.run("delegate", {"helper": "antigravity", "task": "look", "mode": "look"}, ctx)
+    assert "can't be locked to read-only" in asked[-1]
+
+    ctx = ToolContext(config=config, cwd=workdir, approve=lambda d: False)
+    out, err = registry.run("delegate", {"helper": "chatgpt", "task": "x", "mode": "work"}, ctx)
+    assert err and "declined" in out
+    out, err = registry.run("delegate", {"helper": "nobody", "task": "x"}, ctx)
+    assert err  # rejected by the schema's enum
+
+
+def test_prompt_lists_installed_helpers(config, workdir, fakes, memory, skills, monkeypatch):
+    real = team.find_executable
+    monkeypatch.setattr(team, "find_executable", lambda h, c: None if h.key == "gemini" else real(h, c))
+    section = team.prompt_section(config)
+    assert "- claude: Claude by Anthropic" in section
+    assert "- antigravity:" in section and "experimental" in section
+    assert "Not installed: Gemini." in section
+    prompt = build_system_prompt(memory, skills, workdir, team_section=section)
+    assert prompt.endswith(section)
+
+
+def test_prompt_when_nobody_installed(config, monkeypatch):
+    monkeypatch.setattr(team, "find_executable", lambda h, c: None)
+    assert "No helper agents are installed" in team.prompt_section(config)

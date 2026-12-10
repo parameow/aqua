@@ -1,0 +1,116 @@
+"""Run shell commands on the user's machine."""
+
+from __future__ import annotations
+
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+from .base import Tool, ToolContext, ToolError
+
+IS_WINDOWS = sys.platform == "win32"
+SHELL_NAME = "PowerShell" if IS_WINDOWS else "bash"
+
+# Commands that only read state. Run without asking when the command line has
+# no redirection, pipes, substitution or chaining.
+READ_ONLY = {
+    "ls", "pwd", "cat", "head", "tail", "wc", "echo", "date", "whoami", "uname",
+    "which", "file", "stat", "du", "df", "env", "printenv", "tree", "grep", "rg",
+    "find", "sort", "uniq", "diff", "hostname", "id", "uptime", "ps",
+    # Windows / PowerShell
+    "dir", "type", "where", "ver", "systeminfo", "tasklist", "get-childitem", "gci",
+    "get-content", "gc", "get-location", "gl", "get-item", "gi", "get-process", "gps",
+    "get-command", "gcm", "select-string", "sls", "test-path", "resolve-path",
+    "get-date", "get-volume", "get-computerinfo", "measure-object",
+}
+READ_ONLY_GIT = {"status", "log", "diff", "show", "branch", "remote", "rev-parse", "blame"}
+_UNSAFE_CHARS = re.compile(r"[;&|><`]|\$\(|\n")
+_UNSAFE_FIND = {"-exec", "-execdir", "-delete", "-ok", "-okdir", "-fprint", "-fls"}
+
+
+def is_read_only(command: str) -> bool:
+    if _UNSAFE_CHARS.search(command):
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    if not words:
+        return False
+    head = os.path.basename(words[0]).lower()
+    if head.endswith(".exe"):
+        head = head[:-4]
+    if head == "git":
+        return len(words) > 1 and words[1] in READ_ONLY_GIT
+    if head == "find" and _UNSAFE_FIND & set(words):
+        return False
+    return head in READ_ONLY
+
+
+def _approval(args: dict, ctx: ToolContext) -> str | None:
+    cmd = args["command"]
+    if is_read_only(cmd):
+        return None
+    where = args.get("workdir") or str(ctx.cwd)
+    return f"Run shell command in {where}:\n  {cmd}"
+
+
+def _run(args: dict, ctx: ToolContext) -> str:
+    timeout = int(args.get("timeout") or ctx.config.shell_timeout)
+    workdir = os.path.expanduser(args.get("workdir") or str(ctx.cwd))
+    if not os.path.isdir(workdir):
+        raise ToolError(f"workdir does not exist: {workdir}")
+    if IS_WINDOWS:
+        command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", args["command"]]
+        shell = False
+    else:
+        command, shell = args["command"], True
+    try:
+        proc = subprocess.run(
+            command,
+            shell=shell,
+            cwd=workdir,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except subprocess.TimeoutExpired as e:
+        partial = (e.stdout or "") if isinstance(e.stdout, str) else ""
+        raise ToolError(f"Command timed out after {timeout}s.\n{partial}") from e
+    parts = []
+    if proc.stdout:
+        parts.append(proc.stdout.rstrip())
+    if proc.stderr:
+        parts.append("[stderr]\n" + proc.stderr.rstrip())
+    parts.append(f"[exit code {proc.returncode}]")
+    return "\n".join(parts)
+
+
+shell_tool = Tool(
+    name="run_shell",
+    description=(
+        f"Run a {SHELL_NAME} command on the user's machine and return stdout, stderr and the exit code. "
+        "Use it to inspect the system, run programs, tests, git, package managers and scripts. "
+        "Commands are non-interactive (stdin is closed): pass flags like -y, and don't start "
+        "editors or pagers. Commands that change anything are shown to the user for approval first."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "command": {"type": "string", "description": f"The {SHELL_NAME} command line to run."},
+            "workdir": {
+                "type": "string",
+                "description": "Directory to run in. Defaults to the directory aqua was started in.",
+            },
+            "timeout": {"type": "integer", "description": "Seconds before the command is killed."},
+        },
+        "required": ["command"],
+    },
+    handler=_run,
+    approval=_approval,
+)

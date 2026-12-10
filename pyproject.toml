@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aqua-agent"
+version = "0.1.0"
+description = "A personal AI agent that lives in your terminal, remembers you, and learns reusable skills."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["anthropic>=2.19"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+aqua = "aqua.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["aqua*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+"aqua.web" = ["static/*"]

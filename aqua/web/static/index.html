@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>aqua</title>
+<link rel="icon" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Sora:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="brand.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="side" id="side" aria-label="Chats">
+    <div class="brand">
+      <img src="logo.svg" class="mark" alt="" width="34" height="34">
+      <span class="wordmark" id="wordmark">aqua</span>
+    </div>
+    <button class="new-chat" id="newChat" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      New chat
+    </button>
+    <p class="side-label">Recent</p>
+    <nav class="sessions" id="sessions"></nav>
+    <div class="side-foot">
+      <button class="side-link" type="button" data-panel="team">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.5 14.3c2.6-.4 4.4 1.2 5 4.2"/></svg>
+        Team
+      </button>
+      <button class="side-link" type="button" data-panel="memory">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6c0 2.4 1.3 3.8 2.4 5 .8.8 1.1 1.6 1.1 2.5V18h5v-1.5c0-.9.3-1.7 1.1-2.5 1.1-1.2 2.4-2.6 2.4-5a6 6 0 0 0-6-6ZM10 21h4"/></svg>
+        Memory
+      </button>
+      <button class="side-link" type="button" data-panel="skills">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5v-15ZM5 19.5A1.5 1.5 0 0 0 6.5 21H19"/><path d="M9 8h6M9 11.5h4"/></svg>
+        Skills
+      </button>
+      <button class="side-link" type="button" data-panel="settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+        Settings
+      </button>
+      <div class="model-badge" id="modelBadge" title="The model aqua is using">
+        <span class="dot" aria-hidden="true"></span>
+        <span class="model-name" id="modelName"></span>
+        <span class="model-kind" id="modelKind"></span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open chats">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <h1 class="chat-title" id="chatTitle">New chat</h1>
+      <label class="switch" for="askToggle" title="When on, aqua asks before it runs commands or changes files">
+        <input type="checkbox" id="askToggle">
+        <span class="track" aria-hidden="true"></span>
+        <span class="switch-label">Ask before acting</span>
+      </label>
+    </header>
+
+    <div class="scroll" id="scroll">
+      <div class="thread" id="thread"></div>
+    </div>
+
+    <form class="composer" id="composer" autocomplete="off">
+      <div class="composer-box">
+        <textarea id="input" rows="1" placeholder="Message aqua" aria-label="Message"></textarea>
+        <button class="send" id="send" type="submit" aria-label="Send">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+        </button>
+        <button class="stop" id="stop" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+          Stop
+        </button>
+      </div>
+      <p class="composer-note" id="composerNote"></p>
+    </form>
+  </main>
+
+  <div class="scrim" id="scrim" hidden></div>
+  <section class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle" hidden>
+    <header class="panel-head">
+      <h2 id="panelTitle"></h2>
+      <button class="icon-btn" id="panelClose" type="button" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <div class="panel-body" id="panelBody"></div>
+  </section>
+  <div class="toast" id="toast" role="status" hidden></div>
+</div>
+<script src="brand.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

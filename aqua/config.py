@@ -1,0 +1,128 @@
+"""Settings and on-disk layout for aqua.
+
+Everything aqua keeps between runs lives under one home directory
+(``~/.aqua`` by default, override with ``AQUA_HOME``):
+
+    ~/.aqua/
+        config.json      optional overrides for the fields of Config
+        memories/
+            MEMORY.md    the agent's own notes (environment, projects, lessons)
+            USER.md      what the agent knows about you
+        skills/<name>/SKILL.md
+        sessions/<id>.json
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_OLLAMA_MODEL = "qwen3:8b"
+
+
+def aqua_home() -> Path:
+    return Path(os.environ.get("AQUA_HOME", Path.home() / ".aqua")).expanduser()
+
+
+@dataclass
+class Config:
+    # "anthropic" (Claude, needs an API key) or "ollama" (free, runs on your machine)
+    provider: str = "anthropic"
+    model: str = DEFAULT_MODEL
+    # low | medium | high | xhigh | max. Opus 5.5 defaults to medium on the API;
+    # agentic work benefits from more, so aqua sets high explicitly.
+    effort: str = "high"
+    max_tokens: int = 64000
+    # "ask": confirm shell commands and file writes. "auto": run everything.
+    approvals: str = "ask"
+    show_thinking: bool = False
+    web_tools: bool = True
+    # Server-side compaction summarises old context when a session gets long.
+    compaction: bool = True
+    # Re-run a turn on Anthropic's recommended fallback model if Claude declines it.
+    refusal_fallback: bool = True
+    shell_timeout: int = 120
+    memory_char_limit: int = 2200
+    user_char_limit: int = 1375
+    max_tool_output: int = 30000
+    ollama_model: str = DEFAULT_OLLAMA_MODEL
+    ollama_host: str = "http://localhost:11434"
+    # Context window to ask Ollama for. Bigger remembers more of the conversation
+    # but needs more memory (RAM or graphics card).
+    ollama_num_ctx: int = 16384
+    # Helper agents (Claude Code, Codex, Antigravity, Gemini CLI): the longest one
+    # job may take, in seconds, and optional per-helper settings, e.g.
+    # {"claude": {"args": ["--model", "sonnet"]}, "chatgpt": {"command": "C:/tools/codex.exe"}}
+    team_timeout: int = 1800
+    team: dict = field(default_factory=dict)
+
+    @property
+    def home(self) -> Path:
+        return aqua_home()
+
+    @property
+    def memories_dir(self) -> Path:
+        return self.home / "memories"
+
+    @property
+    def skills_dir(self) -> Path:
+        return self.home / "skills"
+
+    @property
+    def sessions_dir(self) -> Path:
+        return self.home / "sessions"
+
+    def ensure_dirs(self) -> None:
+        for d in (self.memories_dir, self.skills_dir, self.sessions_dir):
+            d.mkdir(parents=True, exist_ok=True)
+
+    @classmethod
+    def load(cls) -> "Config":
+        cfg = cls()
+        path = aqua_home() / "config.json"
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            known = {f.name for f in fields(cls)}
+            for key, value in data.items():
+                if key in known:
+                    setattr(cfg, key, value)
+        if provider := os.environ.get("AQUA_PROVIDER"):
+            cfg.provider = provider
+        if model := os.environ.get("AQUA_MODEL"):
+            cfg.set_model(model)
+        if host := os.environ.get("OLLAMA_HOST"):
+            cfg.ollama_host = host if "://" in host else f"http://{host}"
+        return cfg
+
+    @property
+    def active_model(self) -> str:
+        return self.ollama_model if self.provider == "ollama" else self.model
+
+    def set_model(self, model: str) -> None:
+        if self.provider == "ollama":
+            self.ollama_model = model
+        else:
+            self.model = model
+
+    def save_overrides(self, updates: dict) -> None:
+        """Apply settings and remember them in config.json for next time."""
+        known = {f.name for f in fields(self)}
+        path = self.home / "config.json"
+        data: dict = {}
+        if path.exists():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
+            except ValueError:
+                data = {}
+        for key, value in updates.items():
+            if key in known:
+                setattr(self, key, value)
+                data[key] = value
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    def to_dict(self) -> dict:
+        return asdict(self)
