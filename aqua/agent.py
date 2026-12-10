@@ -1,0 +1,232 @@
+"""The agent loop: send the conversation to Claude, run the tools it asks
+for, send back the results, and repeat until it answers."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Protocol
+
+from .config import Config
+from .memory import MemoryStore
+from .prompt import build_system_prompt
+from .session import Session, dump_block
+from .skills import SkillStore
+from .tools import ToolContext, build_registry, server_tools
+
+MAX_TOOL_ROUNDS = 90
+MAX_PAUSE_RESUMES = 10
+MAX_JSON_RETRIES = 2
+
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+COMPACTION_BETA = "compact-2026-01-12"
+
+
+class UI(Protocol):
+    """What the agent needs from whatever is displaying it."""
+
+    def text(self, delta: str) -> None: ...
+    def thinking(self, delta: str) -> None: ...
+    def block_end(self) -> None: ...
+    def tool_call(self, name: str, args: dict) -> None: ...
+    def tool_result(self, name: str, output: str, is_error: bool) -> None: ...
+    def server_tool(self, name: str, args: dict) -> None: ...
+    def notice(self, message: str) -> None: ...
+    def approve(self, description: str) -> bool: ...
+
+
+class Agent:
+    def __init__(
+        self,
+        config: Config,
+        client: Any,
+        ui: UI,
+        cwd: Path | None = None,
+        session: Session | None = None,
+    ):
+        self.config = config
+        self.client = client
+        self.ui = ui
+        self.cwd = (cwd or Path.cwd()).resolve()
+        config.ensure_dirs()
+        self.memory = MemoryStore(config)
+        self.skills = SkillStore(config)
+        self.registry = build_registry(self.memory, self.skills)
+        self.session = session or Session(config)
+        if not self.session.system:
+            self.session.system = build_system_prompt(self.memory, self.skills, self.cwd)
+        self.ctx = ToolContext(config=config, cwd=self.cwd, approve=self._approve)
+        self.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
+
+    # -- approvals ------------------------------------------------------------
+
+    def _approve(self, description: str) -> bool:
+        if self.config.approvals == "auto":
+            return True
+        return self.ui.approve(description)
+
+    # -- request --------------------------------------------------------------
+
+    def request_params(self) -> dict:
+        cfg = self.config
+        thinking: dict = {"type": "adaptive"}
+        if cfg.show_thinking:
+            thinking["display"] = "summarized"
+        params: dict = {
+            "model": cfg.model,
+            "max_tokens": cfg.max_tokens,
+            # One explicit breakpoint on the frozen system prompt (tools render
+            # before it, so they're cached too) plus automatic caching for the
+            # growing conversation tail.
+            "system": [
+                {"type": "text", "text": self.session.system, "cache_control": {"type": "ephemeral"}}
+            ],
+            "cache_control": {"type": "ephemeral"},
+            "tools": self.registry.definitions() + server_tools(cfg.web_tools),
+            "thinking": thinking,
+            "output_config": {"effort": cfg.effort},
+            "messages": self.session.messages,
+        }
+        betas = []
+        if cfg.refusal_fallback:
+            betas.append(FALLBACK_BETA)
+            params["fallbacks"] = "default"
+        if cfg.compaction:
+            betas.append(COMPACTION_BETA)
+            params["context_management"] = {"edits": [{"type": "compact_20260112"}]}
+        if betas:
+            params["betas"] = betas
+        if self.session.container_id:
+            params["container"] = self.session.container_id
+        return params
+
+    def _stream_once(self) -> Any:
+        """Stream one model response, showing it as it arrives."""
+        with self.client.beta.messages.stream(**self.request_params()) as stream:
+            for event in stream:
+                etype = getattr(event, "type", None)
+                if etype == "text":
+                    self.ui.text(event.text)
+                elif etype == "thinking" and self.config.show_thinking:
+                    self.ui.thinking(event.thinking)
+                elif etype == "content_block_stop":
+                    block = getattr(event, "content_block", None)
+                    btype = getattr(block, "type", None)
+                    if btype == "server_tool_use":
+                        self.ui.server_tool(block.name, dict(block.input or {}))
+                    elif btype in ("text", "thinking"):
+                        self.ui.block_end()
+            return stream.get_final_message()
+
+    def _next_response(self) -> Any:
+        for attempt in range(MAX_JSON_RETRIES + 1):
+            try:
+                return self._stream_once()
+            except ValueError:
+                # The SDK couldn't parse a streamed tool input at all. No
+                # tool_use block to answer, so re-issue the turn (bounded).
+                # API errors aren't ValueError and propagate to the caller.
+                if attempt == MAX_JSON_RETRIES:
+                    raise
+                self.ui.notice("Malformed tool input from the model; retrying.")
+        raise AssertionError("unreachable")
+
+    def _track_usage(self, response: Any) -> None:
+        u = getattr(response, "usage", None)
+        if u is None:
+            return
+        self.usage["input"] += getattr(u, "input_tokens", 0) or 0
+        self.usage["output"] += getattr(u, "output_tokens", 0) or 0
+        self.usage["cache_read"] += getattr(u, "cache_read_input_tokens", 0) or 0
+        self.usage["cache_write"] += getattr(u, "cache_creation_input_tokens", 0) or 0
+
+    # -- the loop -------------------------------------------------------------
+
+    def run(self, user_text: str) -> str:
+        """Handle one user message. Returns the final text reply."""
+        if not self.session.title:
+            self.session.title = user_text.strip().splitlines()[0][:80] if user_text.strip() else ""
+        self.session.messages.append({"role": "user", "content": user_text})
+        self.session.save()
+
+        pauses = 0
+        final_text = ""
+        for _round in range(MAX_TOOL_ROUNDS):
+            response = self._next_response()
+            self._track_usage(response)
+            container = getattr(response, "container", None)
+            if container is not None and getattr(container, "id", None):
+                self.session.container_id = container.id
+
+            if response.stop_reason == "refusal":
+                # Every model in the fallback chain declined. Discard the
+                # partial turn; the conversation can continue.
+                details = getattr(response, "stop_details", None)
+                why = getattr(details, "explanation", None) or "no details given"
+                self.ui.notice(f"Claude declined this request ({why}).")
+                self.session.save()
+                return ""
+
+            content = [dump_block(b) for b in response.content]
+            self.session.messages.append({"role": "assistant", "content": content})
+            self.session.save()
+            final_text = "".join(b.text for b in response.content if b.type == "text")
+
+            if response.stop_reason == "pause_turn":
+                # A server tool (web search/fetch) hit its iteration limit:
+                # send the turn back unchanged and the server resumes it.
+                pauses += 1
+                if pauses > MAX_PAUSE_RESUMES:
+                    self.ui.notice("Stopped: the turn kept pausing.")
+                    return final_text
+                continue
+
+            tool_uses = [b for b in response.content if b.type == "tool_use"]
+            if not tool_uses:
+                if response.stop_reason == "max_tokens":
+                    self.ui.notice("Reply cut off at the output token limit.")
+                return final_text
+
+            results = self._run_tools(tool_uses, truncated=response.stop_reason == "max_tokens")
+            self.session.messages.append({"role": "user", "content": results})
+            self.session.save()
+
+        self.ui.notice(f"Stopped after {MAX_TOOL_ROUNDS} tool rounds. Say 'continue' to keep going.")
+        return final_text
+
+    def _run_tools(self, tool_uses: list, truncated: bool) -> list[dict]:
+        results: list[dict] = []
+        try:
+            for block in tool_uses:
+                if truncated:
+                    # A tool input cut off at max_tokens parses as a valid but
+                    # partial object, so never run it.
+                    out, err = (
+                        "Your tool input was cut off at the output token limit and was not run. "
+                        "Send smaller pieces (e.g. write a large file in several edits).",
+                        True,
+                    )
+                else:
+                    args = block.input if isinstance(block.input, dict) else {}
+                    self.ui.tool_call(block.name, args)
+                    out, err = self.registry.run(block.name, block.input, self.ctx)
+                    self.ui.tool_result(block.name, out, err)
+                results.append(
+                    {"type": "tool_result", "tool_use_id": block.id, "content": out, "is_error": err}
+                )
+        except KeyboardInterrupt:
+            # Every tool_use needs a matching tool_result, or the next request fails.
+            done = {r["tool_use_id"] for r in results}
+            for block in tool_uses:
+                if block.id not in done:
+                    results.append(
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": block.id,
+                            "content": "Interrupted by the user before this finished.",
+                            "is_error": True,
+                        }
+                    )
+            self.session.messages.append({"role": "user", "content": results})
+            self.session.save()
+            raise
+        return results
