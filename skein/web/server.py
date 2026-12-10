@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import hashlib
 import json
 import os
 import re
@@ -1033,9 +1034,25 @@ def make_handler(app: App, token: str, port: int):
                     "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
                 )
                 extra["X-Frame-Options"] = "DENY"
-            return self._send(200, file.read_bytes(), ctype, extra)
+            body = file.read_bytes()
+            if name == "index.html":
+                body = _version_icon(body, brand_dir)
+            return self._send(200, body, ctype, extra)
 
     return Handler
+
+
+def _version_icon(page: bytes, brand_dir: Path) -> bytes:
+    """Point the page at favicon.png?v=<its fingerprint>. Browsers keep tab icons long after
+    the file changes (they ignore no-store for them); a new address makes them fetch it again."""
+    icon = brand_dir / "favicon.png"
+    if not icon.is_file():
+        icon = STATIC / "favicon.png"
+    try:
+        tag = hashlib.sha256(icon.read_bytes()).hexdigest()[:10]
+    except OSError:
+        return page
+    return page.replace(b'href="favicon.png"', f'href="favicon.png?v={tag}"'.encode(), 1)
 
 
 def _token(config: Config) -> str:

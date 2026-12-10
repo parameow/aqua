@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import os
 import threading
 import time
@@ -242,6 +243,21 @@ def test_brand_override(web):
     (brand / "brand.css").write_text(":root { --brand: hotpink; }")
     _, _, body = client.call("GET", "/brand.css", token=None)
     assert b"hotpink" in body
+
+
+def test_tab_icon_address_changes_with_the_icon(web):
+    """Browsers keep tab icons after the file changes, so the page names it by its contents."""
+    client, app, _ = web
+    _, _, page = client.call("GET", "/", token=None)
+    first = re.search(rb'href="favicon.png\?v=([0-9a-f]{10})"', page)
+    assert first
+    assert client.call("GET", "/favicon.png?v=" + first.group(1).decode(), token=None)[0] == 200
+    brand = app.config.home / "brand"
+    brand.mkdir()
+    (brand / "favicon.png").write_bytes(b"\x89PNG other picture")
+    _, _, page = client.call("GET", "/", token=None)
+    second = re.search(rb'href="favicon.png\?v=([0-9a-f]{10})"', page)
+    assert second and second.group(1) != first.group(1)
 
 
 def test_api_needs_token_and_local_host(web):
