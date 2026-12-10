@@ -93,6 +93,9 @@ class Config:
     # Voice messages from Telegram and Discord (see voice.py).
     voice_command: str = ""
     voice_model: str = "base"
+    # Use the app from your phone over your Wi-Fi (or Tailscale). Off unless you switch it on in
+    # Connections → Phone. Phones pair with a code; see skein/web/phone.py.
+    phone_access: bool = False
 
     @property
     def home(self) -> Path:

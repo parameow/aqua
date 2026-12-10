@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 import pytest
@@ -114,7 +115,7 @@ def test_app_window_assets(web):
     csp = headers["Content-Security-Policy"]
     assert "default-src 'self'" in csp and "script-src" not in csp
     scripts = re.findall(r'<script[^>]*src="([^"]+)"', html)
-    assert scripts == ["theme.js", "brand.js", "markdown.js", "app.js"]
+    assert scripts == ["theme.js", "brand.js", "markdown.js", "qr.js", "app.js"]
     assert "<script>" not in html  # no inline scripts: the CSP would block them
     for name in scripts + ["app.css", "brand.css", "logo.svg"]:
         status, h, data = client.call("GET", "/" + name, token=None)
@@ -256,6 +257,25 @@ def test_silk_look_files(web):
         assert body.lstrip().startswith(b"<svg") and b"<script" not in body, name
     _, _, page = client.call("GET", "/", token=None)
     assert b'src="logo.svg"' in page  # app.js swaps in the steel one when that accent is on
+
+
+def test_home_screen_app_files(web):
+    """The phone can install Skein: manifest, its icons and the Apple tags are all served."""
+    client, _, _ = web
+    status, headers, body = client.call("GET", "/manifest.webmanifest", token=None)
+    assert status == 200 and headers.get("Content-Type", "").startswith("application/manifest+json")
+    manifest = json.loads(body)
+    assert manifest["display"] == "standalone"
+    for icon in manifest["icons"]:
+        s, h, b = client.call("GET", "/" + icon["src"], token=None)
+        assert s == 200 and b.startswith(b"\x89PNG"), icon["src"]
+    s, _, b = client.call("GET", "/apple-touch-icon.png", token=None)
+    assert s == 200 and b.startswith(b"\x89PNG")
+    _, _, page = client.call("GET", "/", token=None)
+    assert b'rel="manifest"' in page and b'apple-mobile-web-app-capable' in page
+    # The app outlines every svg for its icons; the QR code must not get that outline or it won't scan.
+    css = (Path(__file__).parent.parent / "skein" / "web" / "static" / "app.css").read_text()
+    assert ".qr svg {" in css and "stroke: none" in css.split(".qr svg {", 1)[1].split("}", 1)[0]
 
 
 def test_silk_is_the_default_look_and_a_custom_brand_starts_plain(web):

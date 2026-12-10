@@ -1,12 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Skein">
   <!-- Skein in steel blue, for the Silk look: the same needle and thread as logo.svg. -->
-  <defs>
-    <clipPath id="cb"><path d="M8.79 47.52 L20.81 35.50 L28.44 43.13 L16.42 55.15Z"/></clipPath>
-    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/>
-      <path d="M44 20 L49.6 14.4" stroke="#000" stroke-width="2.3" stroke-linecap="round"/></mask>
-    <mask id="under" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/>
-      <path d="M10 54 L50 14" stroke="#000" stroke-width="10.6" clip-path="url(#cb)"/></mask>
-  </defs>
-  <path d="M10 54 L50 14" stroke="#5d7d9c" stroke-width="7" stroke-linecap="round" mask="url(#cut)"/>
-  <path d="M47 17 C60 30 42 38 30 36 C18 34 12 44 22 54 C26 58 34 58 40 54" fill="none" stroke="#5d7d9c" stroke-width="3.6" stroke-linecap="round" mask="url(#under)"/>
+  <defs><mask id="eye" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/><path d="M44 20 L49.6 14.4" stroke="#000" stroke-width="2.3" stroke-linecap="round"/></mask></defs>
+  <path d="M10 54 L50 14" stroke="#5d7d9c" stroke-width="7" stroke-linecap="round" mask="url(#eye)"/>
+  <path d="M47 17 C58.39 28.39 45.97 35.95 34.65 36.29" fill="none" stroke="#5d7d9c" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M19.66 51.28 C20.31 52.18 21.09 53.09 22 54 C26 58 34 58 40 54" fill="none" stroke="#5d7d9c" stroke-width="3.6" stroke-linecap="round"/>
 </svg>

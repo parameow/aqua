@@ -7,7 +7,8 @@ calls, approval requests) as server-sent events.
 Security: the server only listens on 127.0.0.1, rejects requests whose Host
 header isn't local (DNS rebinding), and every API call must carry a secret
 token. Cross-site pages can't read the token or send the custom header, so
-they can't drive the agent.
+they can't drive the agent. Phone access (off by default) adds a second
+listener with its own rules: see phone.py.
 """
 
 from __future__ import annotations
@@ -43,6 +44,8 @@ from ..display import display_items, export_filename, export_markdown, summarize
 from ..errors import friendly_error
 from ..ollama import OllamaError, list_models, normalize_host
 from ..checkpoints import Changed, Checkpoints, RevertError
+from . import phone
+from .phone import Phones
 from ..session import NOTE_PREFIX, Session, is_note, user_text
 
 STATIC = Path(__file__).parent / "static"
@@ -81,6 +84,7 @@ CONTENT_TYPES = {
     ".svg": "image/svg+xml",
     ".png": "image/png",
     ".ico": "image/x-icon",
+    ".webmanifest": "application/manifest+json",
 }
 
 
@@ -294,6 +298,9 @@ class App:
         self.agent = self._make_agent()
         # Telegram, Discord and scheduled tasks. main() starts it; tests start it themselves.
         self.background = Background(config, emit=self.bus.emit)
+        # Phones paired to use the app over Wi-Fi; main() sets up the listener (self.phone).
+        self.phones = Phones(config.home)
+        self.phone: PhoneAccess | None = None
 
     def _client_for(self):
         if self.config.provider == "ollama":
@@ -638,6 +645,36 @@ class App:
             self.new_session()
 
     # -- Telegram, Discord and scheduled tasks ---------------------------------------
+
+    def phone_state(self) -> dict:
+        on = bool(self.phone and self.phone.on)
+        state = {"available": self.phone is not None, "on": on, "error": self.phone.error if self.phone else "",
+                 "port": self.phone.port if self.phone else 0, "phones": self.phones.list(), "addresses": []}
+        if on:
+            state["addresses"] = [{"url": f"http://{ip}:{self.phone.port}", "tailscale": phone.is_tailscale(ip)}
+                                  for ip in phone.addresses()]
+            state.update(self.phones.code())
+        return state
+
+    def phone_action(self, action: str, body: dict) -> dict:
+        if self.phone is None:
+            raise ValueError("Phone access isn't available in this copy of Skein.")
+        if action == "enable":
+            on = body.get("on") is True
+            if on and not self.phone.start():
+                raise ValueError(self.phone.error)
+            if not on:
+                self.phone.stop()
+            self.config.phone_access = on
+            self.config.save_overrides({"phone_access": on})
+        elif action == "code":
+            self.phones.code(fresh=True)
+        elif action == "remove":
+            if not self.phones.remove(str(body.get("id") or "")):
+                raise ValueError("That phone isn't paired any more.")
+        else:
+            raise ValueError("Unknown phone action.")
+        return self.phone_state()
 
     def gateway_state(self) -> dict:
         from .. import voice
@@ -1008,7 +1045,8 @@ def list_dirs(path: str | None, default: Path, show_hidden: bool = False) -> dic
 BRAND_SAFE_NAME = "Skein"
 
 
-def make_handler(app: App, token: str, port: int):
+def make_handler(app: App, token: str, port: int, for_phones: bool = False):
+    """The request handler. for_phones: the Wi-Fi listener, where only paired phones get in."""
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     brand_dir = app.config.home / "brand"
 
@@ -1041,10 +1079,14 @@ def make_handler(app: App, token: str, port: int):
             self._json({"error": message}, status)
 
         def _host_ok(self) -> bool:
+            if for_phones:
+                return phone.host_ok(self.headers.get("Host", ""))
             return self.headers.get("Host", "") in allowed_hosts
 
         def _token_ok(self, query: dict) -> bool:
             given = self.headers.get("X-Skein-Token") or (query.get("t") or [""])[0]
+            if for_phones:  # a paired phone's own key; the computer's key never works here
+                return app.phones.check(given) is not None
             return secrets.compare_digest(given, token)
 
         def _body(self, limit: int = 1_000_000) -> dict:
@@ -1076,6 +1118,10 @@ def make_handler(app: App, token: str, port: int):
             if url.path.startswith("/api/"):
                 if not self._token_ok(query):
                     return self._error(401, "missing or wrong token")
+                if url.path == "/api/phone":
+                    if for_phones:
+                        return self._error(403, "Phones are managed from the computer")
+                    return self._json(app.phone_state())
                 if url.path == "/api/state":
                     return self._json(app.state())
                 if url.path == "/api/ping":
@@ -1141,10 +1187,19 @@ def make_handler(app: App, token: str, port: int):
             if not self._host_ok():
                 return self._error(403, "bad host")
             url = urlsplit(self.path)
+            if for_phones and url.path == "/api/pair":
+                return self._pair()
             if not self._token_ok({}):  # POSTs must use the header, never the query
                 return self._error(401, "missing or wrong token")
             if not (self.headers.get("Content-Type") or "").startswith("application/json"):
                 return self._error(415, "expected application/json")
+            if url.path.startswith("/api/phone/"):
+                if for_phones:
+                    return self._error(403, "Phones are managed from the computer")
+                try:
+                    return self._json(app.phone_action(url.path.rsplit("/", 1)[1], self._body()))
+                except ValueError as e:
+                    return self._error(400, str(e))
             try:
                 body = self._body(MAX_CHAT_BODY if url.path == "/api/chat" else 1_000_000)
             except ValueError as e:
@@ -1161,6 +1216,20 @@ def make_handler(app: App, token: str, port: int):
                 return self._error(400, str(e))
             except OSError as e:
                 return self._error(400, f"That didn't work: {e}")
+
+        def _pair(self) -> None:
+            """A phone swaps the code shown on the computer for its own key."""
+            if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                return self._error(415, "expected application/json")
+            try:
+                body = self._body(10_000)
+                key = app.phones.pair(str(body.get("code") or ""), str(body.get("name") or ""))
+            except PermissionError as e:
+                return self._error(403, str(e))
+            except ValueError as e:
+                return self._error(400, str(e))
+            app.bus.emit("phones_changed")
+            return self._json({"ok": True, "token": key})
 
         def _post(self, path: str, body: dict) -> None:
             if path.startswith("/api/gateway/"):
@@ -1379,6 +1448,42 @@ def _version_icon(page: bytes, brand_dir: Path) -> bytes:
     return page.replace(b'href="favicon.png"', f'href="favicon.png?v={tag}"'.encode(), 1)
 
 
+class PhoneAccess:
+    """The listener phones use (all network addresses, the port after the app's)."""
+
+    def __init__(self, app: App, port: int, bind: str = "0.0.0.0"):
+        self.app, self.port, self.bind = app, port, bind
+        self.server: ThreadingHTTPServer | None = None
+        self.error = ""
+        self._lock = threading.Lock()
+
+    @property
+    def on(self) -> bool:
+        return self.server is not None
+
+    def start(self) -> bool:
+        with self._lock:
+            if self.server is not None:
+                return True
+            try:
+                server = ThreadingHTTPServer((self.bind, self.port), make_handler(self.app, "", self.port, for_phones=True))
+            except OSError:
+                self.error = f"Port {self.port} is in use by another program, so phones can't connect."
+                return False
+            server.daemon_threads = True
+            self.port = server.server_port
+            threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
+            self.server, self.error = server, ""
+            return True
+
+    def stop(self) -> None:
+        with self._lock:
+            server, self.server = self.server, None
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+
+
 def _token(config: Config) -> str:
     path = config.home / "ui-token"
     if path.exists():
@@ -1453,6 +1558,10 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         return _fail(f"Port {args.port} is in use by another program. Try `skein ui --port {args.port + 1}`.")
     server.daemon_threads = True
+    app.phone = PhoneAccess(app, args.port + 1)
+    if config.phone_access and app.phone.start():
+        for ip in phone.addresses():
+            print(f"Phones can use Skein at http://{ip}:{app.phone.port}")
 
     print(f"Skein {__version__} is running at http://127.0.0.1:{args.port}")
     print("Keep this window open while you use Skein. Close it (or press Ctrl+C) to stop.")
@@ -1467,6 +1576,8 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         app.stop()
         app.background.stop()
+        if app.phone:
+            app.phone.stop()
         server.server_close()
         time.sleep(0.1)
     return 0
