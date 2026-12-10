@@ -98,9 +98,9 @@ def test_parameters_from_show():
 def test_make_basic(config, ollama):
     said = []
     config.ollama_model, config.ollama_num_ctx = "qwen3:8b", 16384
-    assert own_model.make_basic(config, say=said.append) == "skein"
+    assert own_model.make_basic(config, say=said.append) == "loom"
     (body,) = ollama.creates
-    assert body["model"] == "skein" and body["from"] == "qwen3:8b"
+    assert body["model"] == "loom" and body["from"] == "qwen3:8b"
     assert body["parameters"] == {"num_ctx": 16384, **own_model.PARAMETERS}
     assert "  success" in said
     with pytest.raises(own_model.ModelError, match="does not exist"):
@@ -220,3 +220,73 @@ def test_only_the_models_own_turns_are_trained():
     assert pieces[1] == "Python 3.12.<|im_end|>"
     assert len(pieces) == 2  # not the system prompt, the question or the tool's output
     assert script.encode(CharTokenizer(), ex, 50) is None  # too long
+
+
+# -- before training: the readiness check and the test run --------------------------------------
+
+
+def _disk(free_gb):
+    from collections import namedtuple
+
+    usage = namedtuple("usage", "total used free")
+    return lambda _p: usage(free_gb * 2**30 * 2, free_gb * 2**30, free_gb * 2**30)
+
+
+def test_readiness_flags_what_would_stop_training(config, monkeypatch):
+    config.ollama_host = "http://127.0.0.1:9"  # nothing listens there
+    monkeypatch.setattr(own_model, "detect_hardware", lambda: own_model.Hardware("nvidia", "RTX 4080", 16))
+    monkeypatch.setattr(own_model, "_nvidia_driver", lambda: "560.94")
+    monkeypatch.setattr(own_model.shutil, "disk_usage", _disk(20))
+    monkeypatch.setattr(own_model, "_ram_gb", lambda: 32)
+    checks = {c.name: c for c in own_model.readiness(config)}
+    assert checks["Graphics card"].status == "ok" and "RTX 4080" in checks["Graphics card"].detail
+    assert checks["Graphics driver"].status == "warn" and "570" in checks["Graphics driver"].fix
+    assert checks["Disk space"].status == "fail" and "Qwen3-8B" in checks["Disk space"].detail  # 8B suits 16 GB
+    assert checks["Memory"].status == "ok"
+    assert checks["Ollama"].status == "fail"
+    assert checks["Lessons"].status == "info" and "0 of the 20" in checks["Lessons"].detail
+    # Plenty of room and a new driver: nothing in the way but Ollama.
+    monkeypatch.setattr(own_model, "_nvidia_driver", lambda: "591.44")
+    monkeypatch.setattr(own_model.shutil, "disk_usage", _disk(400))
+    assert [c.name for c in own_model.readiness(config) if c.status in ("fail", "warn")] == ["Ollama"]
+
+
+def test_space_needed_counts_every_copy(config):
+    # Download, merged copy and two 8-bit files, plus the training tools the first time.
+    assert own_model.space_needed(config, "Qwen/Qwen3-8B") == round(own_model.ENV_GB + 16.5 * 3.2, 1)
+    own_model.env_dir(config).mkdir(parents=True)
+    (own_model.env_dir(config) / ".ready").write_text("x")
+    assert own_model.space_needed(config, "Qwen/Qwen3-8B") == round(16.5 * 3.2, 1)
+
+
+def test_training_stops_before_downloading_when_something_is_in_the_way(config, monkeypatch):
+    monkeypatch.setattr(own_model.shutil, "disk_usage", _disk(1))
+    monkeypatch.setattr(own_model, "setup_env", lambda *a, **k: pytest.fail("nothing should be downloaded"))
+    with pytest.raises(own_model.ModelError, match="Can't train yet") as e:
+        own_model.train(config, own_model.TrainOptions(test=True), say=lambda _l: None)
+    assert "Disk space" in str(e.value)
+
+
+def test_test_run_trains_the_smallest_model_briefly_and_installs_nothing(config, monkeypatch, tmp_path):
+    config.ollama_host = "http://127.0.0.1:9"  # a test run doesn't need Ollama
+    monkeypatch.setattr(own_model.shutil, "disk_usage", _disk(400))
+    monkeypatch.setattr(own_model, "setup_env", lambda *a, **k: Path("python"))
+    monkeypatch.setattr(own_model, "converter_dir", lambda *a, **k: tmp_path)
+    monkeypatch.setattr(own_model, "install_gguf", lambda *a, **k: pytest.fail("a test run installs nothing"))
+    commands = []
+
+    def run(cmd, say, cwd=None, on_progress=None):
+        commands.append([str(c) for c in cmd])
+        if "--outfile" in cmd:
+            Path(cmd[cmd.index("--outfile") + 1]).write_bytes(b"\0" * 2_000_000)
+
+    monkeypatch.setattr(own_model, "_run", run)
+    lines = []
+    assert own_model.train(config, own_model.TrainOptions(test=True), say=lines.append) == ""
+    train_cmd = next(c for c in commands if "train" in c[2:3])
+    assert train_cmd[train_cmd.index("--base") + 1] == "Qwen/Qwen3-0.6B"
+    assert train_cmd[train_cmd.index("--steps") + 1] == "2"
+    data = Path(train_cmd[train_cmd.index("--data") + 1])
+    assert json.loads(data.read_text()) == own_model.TEST_EXAMPLE
+    assert not list((own_model.training_dir(config) / "runs").iterdir())  # cleaned up
+    assert "Test passed" in lines[-1]

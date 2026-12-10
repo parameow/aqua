@@ -767,14 +767,15 @@ details.adv[open] > summary { margin-bottom: 12px; }
   .delegate .d-right .time { display: none; }
   .msg-actions { opacity: 1; }
   .panel-head, .panel-body { padding-left: 18px; padding-right: 18px; }
-  #modelKind, #usagePill .lbl, #keysBtn { display: none; }
+  #modelKind, #usagePill, #folderPill, #keysBtn { display: none; }
+  .banner { white-space: normal; width: max-content; max-width: calc(100vw - 32px); text-align: left; }
   .sb-item { padding: 0 6px; max-width: 34vw; }
 }
 @media (hover: none) { .msg-actions { opacity: 1; } .session-more { opacity: 1; } }
 /* Touch: every control outside running text is at least 44px tall. */
 @media (pointer: coarse) {
   :root { --status-h: 44px; --tabbar-h: 48px; }
-  .icon-btn, .side .icon-btn, .send { width: 44px; height: 44px; }
+  .icon-btn, .side .icon-btn, .send, .rail-btn { width: 44px; height: 44px; }
   .act, .menu-item, .session-btn, .btn, .btn.small, .kbd-hint, .stop, .copy, .tabs button, .fs-recent button, .crumbs button, .start-row, .new-chat, .side-search input, .suggestion, .tool > summary, .chip-ui, .queued-msg { min-height: 44px; height: auto; }
   .session-more, .entry button, .tab-close { width: 44px; height: 44px; }
   .tab.extra .tab-close { opacity: 1; }
@@ -986,3 +987,7 @@ details.adv[open] > summary { margin-bottom: 12px; }
 .pair-card .btn { height: 44px; }
 /* On a phone added to the home screen, the status bar keeps clear of the home bar. */
 .statusbar { padding-bottom: env(safe-area-inset-bottom); }
+[data-look="silk"] .banner { background: var(--glass); }
+.ready-list { margin: 4px 0 10px; font-size: 13px; }
+.ready-list > summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
+.ready-list .checks { margin-top: 6px; }

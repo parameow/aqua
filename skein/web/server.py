@@ -711,7 +711,7 @@ class App:
 
     def model_action(self, action: str, body: dict) -> dict:
         if action == "use":
-            name = str(body.get("name") or "skein").strip()
+            name = str(body.get("name") or own_model.MODEL_NAME).strip()
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}", name):
                 raise ValueError("That isn't a model name")
             own_model.use(self.config, name)
@@ -725,12 +725,13 @@ class App:
         base = str(body.get("base") or "")
         if action == "train" and base and base not in own_model.BASES:
             raise ValueError("Pick one of the listed Qwen models")
-        if action == "train" and not body.get("force"):
+        test = action == "train" and bool(body.get("test"))
+        if action == "train" and not body.get("force") and not test:
             got = training.collect(self.config)
             if len(got.examples) < own_model.MIN_EXAMPLES:
                 raise ValueError(f"You have {len(got.examples)} good examples; training needs at least "
                                  f"{own_model.MIN_EXAMPLES}. Give 👍 to good answers from your local model.")
-        self._model_job, self._model_log, self._model_progress = action, [], {}
+        self._model_job, self._model_log, self._model_progress = ("test" if test else action), [], {}
 
         def say(line: str) -> None:
             self._model_log = (self._model_log + [line])[-200:]
@@ -744,10 +745,12 @@ class App:
             ok, message = False, ""
             try:
                 if action == "make":
-                    name = own_model.make_basic(self.config, str(body.get("from") or ""), "skein", say)
+                    name = own_model.make_basic(self.config, str(body.get("from") or ""), own_model.MODEL_NAME, say)
                 else:
-                    name = own_model.train(self.config, own_model.TrainOptions(base=base), say, progress)
-                ok, message = True, f"“{name}” is ready in Ollama."
+                    name = own_model.train(self.config, own_model.TrainOptions(base="" if test else base, test=test),
+                                           say, progress)
+                ok = True
+                message = f"“{name}” is ready in Ollama." if name else "Test passed: every step works on this computer."
             except own_model.ModelError as e:
                 message = str(e)
             except Exception as e:  # noqa: BLE001 - report anything to the page

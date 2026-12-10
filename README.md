@@ -1,8 +1,28 @@
-# Skein
+<p align="center"><img src="skein/web/static/logo-steel.svg" width="72" alt=""></p>
 
-A personal AI agent that lives on your computer, in its own app window or in your terminal. It runs commands, reads and edits files and searches
-the web for you. It remembers who you are between sessions and writes itself reusable skills as it
-learns how to do things. 
+<h1 align="center">Skein</h1>
+
+<p align="center"><b>A personal AI agent that lives on your computer.</b><br>
+Ask it to do things, and it does them: it runs commands, sorts your files, searches the web,<br>
+remembers you between chats and gets better at what you ask for most.</p>
+
+![Skein tidying a Downloads folder](docs/app.png)
+
+- **Does the work, not just the talking.** It runs commands and changes files on your computer, and
+  asks before anything that changes something (with Allow and Don't allow buttons).
+- **Remembers you.** What you tell it is kept between chats, and it writes itself skills for jobs it
+  has learned.
+- **Use it from your phone.** In your phone's browser or as an app on your home screen, or through
+  Telegram and Discord.
+- **Runs on a schedule.** "Every Monday at 9, summarise my week" works.
+- **Leads a team.** It can hand jobs to Claude Code, ChatGPT's Codex, Gemini and Antigravity.
+- **Claude or fully local.** Use Claude, or a free model on your own computer with Ollama, and even
+  train your own.
+
+<p align="center">
+  <img src="docs/app-light.png" width="70%" alt="Skein in light mode">&nbsp;
+  <img src="docs/phone.png" width="22%" alt="Skein on a phone">
+</p>
 
 ## Install
 
@@ -62,18 +82,16 @@ and the old `AQUA_HOME`, `AQUA_PROVIDER` and `AQUA_MODEL` variables still work.
 
 ## The app
 
-![The Skein app](docs/app.png)
-
 Double-click the **Skein** shortcut (on a Mac, open **Skein** from Applications), or run `skein ui`. The app opens in your web browser and runs
 entirely on your computer (at `http://127.0.0.1:8642`; nothing is put on the internet). A small
 minimized window keeps it running: close that window to quit.
 
-It's laid out like a code editor: an icon rail on the left (chats, team, memory, skills, theme,
-settings), your chats beside it, tabs across the top (Settings, Memory and the rest open as tabs
+It's laid out like a code editor: a short icon rail on the left (chats, scheduled tasks,
+connections, **More** for team, memory, skills and your own model, and settings), your chats beside it, tabs across the top (Settings, Memory and the rest open as tabs
 next to the chat), and a status bar along the bottom that shows the model, the working folder and
 whether Skein asks first. While Skein works, a thin line runs under the tabs and the status bar shows
-a running clock; it turns coral when Skein needs your OK. The look is bone-white type on a deep
-green-black (dark, the default) or the same colours flipped (light); switch with the moon button.
+a running clock; it turns coral when Skein needs your OK. The default look, **Silk**, is frosted
+glass over soft grey silk, in light or dark; switch the theme and the look in **Settings**.
 
 - **Chat** with replies in full Markdown: tables, checklists, quotes and code with syntax colours
   and a Copy button. Hover a message to copy it; **Retry** or **Edit** your latest message to run it again.
@@ -125,8 +143,8 @@ green-black (dark, the default) or the same colours flipped (light); switch with
   plug) is where you link Telegram or Discord. See [Message it from your phone](#message-it-from-your-phone-telegram-and-discord).
 - **Chats started elsewhere** are marked in the chat list: a Telegram or Discord icon for chats from
   your phone, a clock for scheduled runs. Open them like any other chat.
-- Works on narrow windows and phones (the rail and chats slide in from the left), hides the chat list
-  with `Ctrl+B`, and reconnects by itself if Skein restarts.
+- Works on narrow windows and phones (swipe in from the left edge, or tap ☰, for the rail and chats),
+  hides the chat list with `Ctrl+B`, and reconnects by itself if Skein restarts.
 
 **Keyboard shortcuts**
 
@@ -283,7 +301,7 @@ runs when it wakes; older ones are noted as missed. You can pause, edit, run now
 
 ## The team: Skein leads other AI agents
 
-![Skein leading Claude and ChatGPT](docs/team.png)
+![Skein asking Claude and ChatGPT to check a file, then comparing their answers](docs/team.png)
 
 Skein can hand work to the big AI agents you already use, and coordinate them. A small local
 model (like Qwen through Ollama) is enough to lead: it plans, splits the job up, sends each part to
@@ -422,10 +440,11 @@ sets how much of the conversation the model can see at once.
 
 ## Your own model
 
-Skein can make Qwen, a free open model by Alibaba, into its own, in three steps. Open **Your own
-model** (the cube in the rail), or use `skein model` in the terminal.
+Skein can make Qwen, a free open model by Alibaba, into a model of your own called **Loom**, in
+three steps. Open **Your own model** (under **More** in the rail), or use `skein model` in the
+terminal.
 
-1. **Make "skein".** A copy of your local Qwen in Ollama, set up with Skein's settings. Takes a few
+1. **Make "loom".** A copy of your local Qwen in Ollama, set up with Skein's settings. Takes a few
    seconds: `skein model make`, then `skein model use`.
 2. **Teach it.** When a reply from your local model is just right, give it a 👍. Each one becomes a
    lesson: your message, what the model did (including the commands it ran) and its answer.
@@ -434,7 +453,13 @@ model** (the cube in the rail), or use `skein model` in the terminal.
 3. **Train it.** Once you have 20 lessons (a few hundred is better), press **Train** (or run
    `skein model train`). Skein sets up the training tools in `~/.skein/training/` (about 5 GB, once),
    fine-tunes Qwen on your lessons with LoRA, converts the result with
-   [llama.cpp](https://github.com/ggml-org/llama.cpp) and adds it to Ollama as `skein`.
+   [llama.cpp](https://github.com/ggml-org/llama.cpp) and adds it to Ollama as `loom`.
+
+**Before the first time,** check that the computer is ready: the app shows a checklist under
+**Train it**, or run `skein model check`. It looks at the graphics card and its driver, free disk
+space (training Qwen3 8B needs about 60 GB in all), memory and Ollama, before anything is
+downloaded. Then press **Test run** (or `skein model train --test`): it trains the smallest Qwen for
+two steps to show every part works on your computer, and installs nothing.
 
 Training needs a graphics card. On an NVIDIA card with 12 GB or more (an RTX 4080, say), Skein
 trains Qwen3 8B, which takes from about 20 minutes to a few hours depending on how many
