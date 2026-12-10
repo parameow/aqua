@@ -2,7 +2,7 @@
 
 A personal AI agent that lives on your computer, in its own app window or in your terminal. It runs commands, reads and edits files and searches
 the web for you. It remembers who you are between sessions and writes itself reusable skills as it
-learns how to do things. Inspired by Nous Research's Hermes Agent; built on Claude.
+learns how to do things. 
 
 ## Install
 
