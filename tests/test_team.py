@@ -27,6 +27,7 @@ FAKE = textwrap.dedent(
     with open(os.environ["FAKE_LOG"], "a") as f:
         f.write(json.dumps({{"kind": kind, "args": args, "stdin": stdin, "cwd": os.getcwd()}}) + "\\n")
     behaviour = os.environ.get("FAKE_BEHAVIOUR", "ok")
+    time.sleep(float(os.environ.get("FAKE_DELAY", "0")))
     if behaviour == "sleep":
         time.sleep(60)
     if behaviour == "auth":
@@ -207,3 +208,42 @@ def test_helper_progress_is_reported(config, workdir, fakes):
     out = team.run("claude", "look around", "look", str(workdir), config, progress=seen.append)
     assert out.endswith("claude says hi")
     assert "▸ Bash ls -la" in "\n".join(seen)
+
+
+def test_helpers_asked_in_one_reply_run_side_by_side(config, workdir, fakes, monkeypatch):
+    """Two helpers that take a second each finish in about a second together, and one the user
+    declines is reported without holding up the others."""
+    from skein.agent import Agent
+
+    from .conftest import FakeClient, RecordingUI, make_message
+
+    monkeypatch.setenv("FAKE_DELAY", "1.5")
+    calls = [
+        {"type": "tool_use", "id": "t1", "name": "delegate", "input": {"helper": "claude", "task": "review a"}},
+        {"type": "tool_use", "id": "t2", "name": "delegate", "input": {"helper": "chatgpt", "task": "review b"}},
+        {"type": "tool_use", "id": "t3", "name": "delegate",
+         "input": {"helper": "gemini", "task": "change c", "mode": "work"}},
+    ]
+    client = FakeClient([make_message(calls, "tool_use"), make_message([{"type": "text", "text": "Both done."}])])
+
+    class UI(RecordingUI):
+        def approve(self, description):
+            super().approve(description)
+            return "Gemini" not in description  # say no to the one that changes files
+
+    ui = UI()
+    agent = Agent(config, client, ui, cwd=workdir)
+    started = time.monotonic()
+    assert agent.run("have them review") == "Both done."
+    assert time.monotonic() - started < 2 * 1.5  # side by side, not one after another
+    results = agent.session.messages[2]["content"]
+    assert [r["tool_use_id"] for r in results] == ["t1", "t2", "t3"]  # in the order asked
+    by_id = {r["tool_use_id"]: r for r in results}
+    assert "claude says hi" in by_id["t1"]["content"] and not by_id["t1"]["is_error"]
+    assert "codex did it" in by_id["t2"]["content"] and not by_id["t2"]["is_error"]
+    assert by_id["t3"]["is_error"] and "declined" in by_id["t3"]["content"]
+    assert len([c for c in fakes() if c["kind"] in ("claude", "codex")]) == 2
+    assert not [c for c in fakes() if c["kind"] == "gemini"]
+    # Every card was opened and closed.
+    assert [e[0] for e in ui.events if e[0] in ("tool_call", "tool_result")].count("tool_result") == 3
+    assert set(agent.session.tool_times) >= {"t1", "t2"}

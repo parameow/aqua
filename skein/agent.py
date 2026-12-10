@@ -3,6 +3,9 @@ for, send back the results, and repeat until it answers."""
 
 from __future__ import annotations
 
+import dataclasses
+import queue
+import threading
 import time
 from pathlib import Path
 from typing import Any, Protocol
@@ -278,48 +281,100 @@ class Agent:
         self.ui.notice(f"Stopped after {self.max_rounds} tool rounds. Say 'continue' to keep going.")
         return final_text
 
+    # Tools that may run side by side when the model asks for several in one reply: helpers
+    # work in their own processes and only report back, so independent ones needn't queue.
+    PARALLEL = {"delegate"}
+
     def _run_tools(self, tool_uses: list, truncated: bool) -> list[dict]:
-        results: list[dict] = []
+        done: dict[str, tuple[str, bool]] = {}
+        group = [] if truncated else [b for b in tool_uses if b.name in self.PARALLEL]
+        if len(group) < 2:
+            group = []
         try:
             for block in tool_uses:
+                if block.id in done:
+                    continue
+                if group and block is group[0]:
+                    self._run_side_by_side(group, done)
+                    continue
                 if truncated:
                     # A tool input cut off at max_tokens parses as a valid but
                     # partial object, so never run it.
-                    out, err = (
+                    done[block.id] = (
                         "Your tool input was cut off at the output token limit and was not run. "
                         "Send smaller pieces (e.g. write a large file in several edits).",
                         True,
                     )
-                else:
-                    args = block.input if isinstance(block.input, dict) else {}
-                    self.current_tool_id = self.last_tool_id = block.id
-                    self.last_undoable = False
-                    self.ui.tool_call(block.name, args)
-                    started = time.monotonic()
-                    try:
-                        out, err = self.registry.run(block.name, block.input, self.ctx)
-                    finally:
-                        self.last_undoable = self.checkpoints.after(block.id, ok=True)
-                        self.current_tool_id = ""
-                    self.session.tool_times[block.id] = round(time.monotonic() - started, 2)
-                    self.ui.tool_result(block.name, out, err)
-                results.append(
-                    {"type": "tool_result", "tool_use_id": block.id, "content": out, "is_error": err}
-                )
+                    continue
+                done[block.id] = self._run_one(block)
         except KeyboardInterrupt:
             # Every tool_use needs a matching tool_result, or the next request fails.
-            done = {r["tool_use_id"] for r in results}
             for block in tool_uses:
-                if block.id not in done:
-                    results.append(
-                        {
-                            "type": "tool_result",
-                            "tool_use_id": block.id,
-                            "content": "Interrupted by the user before this finished.",
-                            "is_error": True,
-                        }
-                    )
-            self.session.messages.append({"role": "user", "content": results})
+                done.setdefault(block.id, ("Interrupted by the user before this finished.", True))
+            self.session.messages.append({"role": "user", "content": self._results(tool_uses, done)})
             self.session.save()
             raise
-        return results
+        return self._results(tool_uses, done)
+
+    @staticmethod
+    def _results(tool_uses: list, done: dict) -> list[dict]:
+        return [{"type": "tool_result", "tool_use_id": b.id, "content": done[b.id][0], "is_error": done[b.id][1]}
+                for b in tool_uses if b.id in done]
+
+    def _run_one(self, block) -> tuple[str, bool]:
+        args = block.input if isinstance(block.input, dict) else {}
+        self.current_tool_id = self.last_tool_id = block.id
+        self.last_undoable = False
+        self.ui.tool_call(block.name, args)
+        started = time.monotonic()
+        try:
+            out, err = self.registry.run(block.name, block.input, self.ctx)
+        finally:
+            self.last_undoable = self.checkpoints.after(block.id, ok=True)
+            self.current_tool_id = ""
+        self.session.tool_times[block.id] = round(time.monotonic() - started, 2)
+        self.ui.tool_result(block.name, out, err)
+        return out, err
+
+    def _run_side_by_side(self, group: list, done: dict) -> None:
+        """Ask about each one in turn, then run the ones allowed at the same time. Each result
+        is shown as soon as it's in; the model gets them all together."""
+        allowed = []
+        for block in group:
+            args = block.input if isinstance(block.input, dict) else {}
+            self.current_tool_id = self.last_tool_id = block.id
+            self.ui.tool_call(block.name, args)
+            refused = self.registry.prepare(block.name, block.input, self.ctx)
+            self.current_tool_id = ""
+            if refused is not None:
+                done[block.id] = refused
+                self.last_tool_id = block.id
+                self.last_undoable = False
+                self.ui.tool_result(block.name, *refused)
+            else:
+                allowed.append(block)
+        finished: queue.Queue = queue.Queue()
+        report = getattr(self.ui, "tool_progress_for", None)
+
+        def work(block) -> None:
+            # Each runs with its own progress line to its own card.
+            ctx = dataclasses.replace(
+                self.ctx, progress=(lambda text, i=block.id: report(i, text)) if report else (lambda _t: None))
+            started = time.monotonic()
+            try:
+                result = self.registry.execute(block.name, block.input, ctx)
+            except KeyboardInterrupt:
+                result = ("Stopped by the user.", True)
+            except BaseException as e:  # noqa: BLE001 - always report back
+                result = (f"{type(e).__name__}: {e}", True)
+            finished.put((block, result, round(time.monotonic() - started, 2)))
+
+        for block in allowed:
+            threading.Thread(target=work, args=(block,), name=f"skein-{block.name}", daemon=True).start()
+        for _ in allowed:
+            block, result, seconds = finished.get()
+            done[block.id] = result
+            self.session.tool_times[block.id] = seconds
+            self.last_tool_id = block.id
+            self.last_undoable = self.checkpoints.after(block.id, ok=True)
+            self.ui.tool_result(block.name, *result)

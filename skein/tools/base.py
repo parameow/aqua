@@ -108,6 +108,14 @@ class ToolRegistry:
 
     def run(self, name: str, args: Any, ctx: ToolContext) -> tuple[str, bool]:
         """Run a tool. Returns (output, is_error)."""
+        refused = self.prepare(name, args, ctx)
+        if refused is not None:
+            return refused
+        return self.execute(name, args, ctx)
+
+    def prepare(self, name: str, args: Any, ctx: ToolContext) -> tuple[str, bool] | None:
+        """Check the input and ask the user where needed. None means it may run; otherwise
+        (output, is_error) to report instead."""
         tool = self._tools.get(name)
         if tool is None:
             return f"Unknown tool '{name}'", True
@@ -118,6 +126,11 @@ class ToolRegistry:
             desc = tool.approval(args, ctx)
             if desc and not ctx.approve(desc):
                 return "The user declined this action. Ask them how to proceed.", True
+        return None
+
+    def execute(self, name: str, args: Any, ctx: ToolContext) -> tuple[str, bool]:
+        """Run a tool that prepare() let through. Returns (output, is_error)."""
+        tool = self._tools[name]
         try:
             out = tool.handler(args, ctx)
         except ToolError as e:

@@ -56,7 +56,8 @@ delegate_tool = Tool(
         "it needs: the goal, which files, constraints, and what to report back. mode 'look' = it "
         "only reads and answers (questions, research, reviews). mode 'work' = it may create and "
         "change files and run commands inside folder. See 'Your team' in the system prompt for "
-        "who is installed and what each is good at."
+        "who is installed and what each is good at. Several delegate calls in one reply run at "
+        "the same time."
     ),
     input_schema={
         "type": "object",

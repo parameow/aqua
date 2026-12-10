@@ -134,9 +134,9 @@ class WebUI:
         self._lock = threading.Lock()
         self._tool_started = 0.0
         self._out_lock = threading.Lock()
-        self._out: list[str] = []
-        self._out_sent = 0
-        self._out_id = ""  # the step the output belongs to
+        self._outs: dict[str, dict] = {}     # each running step's output not yet sent
+        self._started: dict[str, float] = {}  # when each running step started
+        self._out_id = ""  # the step the output belongs to (the latest one started)
         self._out_last = 0.0
         self._out_timer: threading.Timer | None = None
 
@@ -160,19 +160,26 @@ class WebUI:
 
     def tool_call(self, name: str, args: dict) -> None:
         self._check()
+        tool_id = self.app.agent.current_tool_id
         self._tool_started = time.monotonic()
         with self._out_lock:
-            self._out, self._out_sent = [], 0
-            self._out_id = self.app.agent.current_tool_id
-        self.bus.emit("tool_call", id=self.app.agent.current_tool_id, name=name,
+            self._started[tool_id] = self._tool_started
+            self._out_id = tool_id
+            self._outs[tool_id] = {"out": [], "sent": 0}
+        self.bus.emit("tool_call", id=tool_id, name=name,
                       summary=summarize_args(name, args), meta=tool_meta(name, args))
 
     def tool_progress(self, text: str) -> None:
-        """Output from a running step, passed on in small batches (at most ten a second)."""
+        """Output from the running step, passed on in small batches (at most ten a second)."""
+        self.tool_progress_for(self._out_id, text)
+
+    def tool_progress_for(self, tool_id: str, text: str) -> None:
+        """Output from one of the steps running now (helpers can run side by side)."""
         with self._out_lock:
-            if self._out_sent >= self.MAX_LIVE:
+            buf = self._outs.setdefault(tool_id, {"out": [], "sent": 0})
+            if buf["sent"] >= self.MAX_LIVE:
                 return
-            self._out.append(text)
+            buf["out"].append(text)
             now = time.monotonic()
             if now - self._out_last >= 0.1:
                 self._flush_locked()
@@ -189,18 +196,22 @@ class WebUI:
         if self._out_timer is not None:
             self._out_timer.cancel()
             self._out_timer = None
-        if not self._out:
-            return
-        chunk = "".join(self._out)[: self.MAX_LIVE - self._out_sent]
-        self._out = []
-        self._out_sent += len(chunk)
         self._out_last = time.monotonic()
-        self.bus.emit("tool_output", id=self._out_id, delta=chunk)
+        for tool_id, buf in self._outs.items():
+            if not buf["out"]:
+                continue
+            chunk = "".join(buf["out"])[: self.MAX_LIVE - buf["sent"]]
+            buf["out"] = []
+            buf["sent"] += len(chunk)
+            self.bus.emit("tool_output", id=tool_id, delta=chunk)
 
     def tool_result(self, name: str, output: str, is_error: bool) -> None:
         self._flush()
-        elapsed = round(time.monotonic() - self._tool_started, 2) if self._tool_started else None
         agent = self.app.agent
+        with self._out_lock:
+            started = self._started.pop(agent.last_tool_id, self._tool_started)
+            self._outs.pop(agent.last_tool_id, None)
+        elapsed = round(time.monotonic() - started, 2) if started else None
         self.bus.emit("tool_result", id=agent.last_tool_id, name=name, output=output[:20000],
                       is_error=is_error, elapsed=elapsed, undo="ready" if agent.last_undoable else None)
         self._check()
