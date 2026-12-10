@@ -326,6 +326,10 @@ def main(argv: list[str] | None = None) -> int:
         from .own_model import main as model_main
 
         return model_main(argv[1:])
+    if argv[:1] == ["host"]:
+        from .host import main as host_main
+
+        return host_main(argv[1:])
     if argv == ["team"] or (len(argv) == 3 and argv[:2] == ["team", "test"]):
         return team_main(argv[1:])
     parser = argparse.ArgumentParser(prog="skein", description="A personal AI agent for your terminal.")
