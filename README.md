@@ -557,5 +557,5 @@ voice messages, `skein doctor` and the starter skills) are modelled on
 licence. Training uses [Qwen](https://huggingface.co/Qwen) (Apache 2.0),
 [Transformers](https://github.com/huggingface/transformers) and [PEFT](https://github.com/huggingface/peft),
 and [llama.cpp](https://github.com/ggml-org/llama.cpp)'s converter (MIT). The helpers' logos come
-from [Simple Icons](https://simpleicons.org) (CC0); they are trademarks of Anthropic, OpenAI and
-Google, shown only to say whose agent is doing the work.
+from [Simple Icons](https://simpleicons.org) (CC0) and, for Antigravity, its own website; they are
+trademarks of Anthropic, OpenAI and Google, shown only to say whose agent is doing the work.
