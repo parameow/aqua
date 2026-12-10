@@ -48,7 +48,18 @@ MIN_EXAMPLES = 20
 LLAMA_CPP_TAG = "b13151"  # llama.cpp release whose converter turns the model into a GGUF file
 LLAMA_CPP_ZIP = f"https://codeload.github.com/ggml-org/llama.cpp/zip/refs/tags/{LLAMA_CPP_TAG}"
 TORCH_CUDA_INDEX = "https://download.pytorch.org/whl/cu128"
+TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
 PACKAGES = ["transformers>=4.51", "peft>=0.15", "accelerate", "safetensors", "sentencepiece", "numpy", "protobuf"]
+# Size of each model's download (16-bit weights), in GB. The merged copy is the same size again,
+# and the file for Ollama (8-bit) about half, kept twice (once here, once in Ollama).
+MODEL_GB = {"Qwen/Qwen3-0.6B": 1.5, "Qwen/Qwen3-1.7B": 4, "Qwen/Qwen3-4B": 8, "Qwen/Qwen3-8B": 16.5, "Qwen/Qwen3-14B": 30}
+ENV_GB = 6       # the training environment (PyTorch and friends)
+TEST_BASE = "Qwen/Qwen3-0.6B"
+# The one made-up lesson a test run trains on: it only shows that every step works.
+TEST_EXAMPLE = {
+    "prompt": [{"role": "system", "content": "You are a helpful assistant."}, {"role": "user", "content": "Say hello."}],
+    "completion": [{"role": "assistant", "content": "Hello!"}],
+}
 
 Say = Callable[[str], None]
 
@@ -100,6 +111,112 @@ def suggest_base(hw: Hardware) -> str:
     if hw.kind == "apple":
         return "Qwen/Qwen3-4B" if hw.memory_gb >= 24 else "Qwen/Qwen3-1.7B" if hw.memory_gb >= 12 else "Qwen/Qwen3-0.6B"
     return "Qwen/Qwen3-0.6B"
+
+
+def _nvidia_driver() -> str:
+    smi = shutil.which("nvidia-smi")
+    if not smi:
+        return ""
+    try:
+        out = subprocess.run([smi, "--query-gpu=driver_version", "--format=csv,noheader"],
+                             capture_output=True, text=True, timeout=10).stdout.strip().splitlines()
+        return out[0].strip() if out else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _ram_gb() -> float:
+    """The computer's memory, in GB (0 if it can't be told)."""
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+            st = Status()
+            st.dwLength = ctypes.sizeof(Status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+                return round(st.ullTotalPhys / 2**30, 1)
+            return 0
+        if sys.platform == "darwin":
+            return round(int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True,
+                                             timeout=5).stdout) / 2**30, 1)
+        return round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1)
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        return 0
+
+
+def space_needed(config: Config, base: str) -> float:
+    """GB of free disk a training run needs on this computer."""
+    gb = MODEL_GB.get(base, 16.5)
+    env = 0 if (env_dir(config) / ".ready").exists() else ENV_GB
+    return round(env + gb * 3.2, 1)  # download + merged copy + two 8-bit files
+
+
+def readiness(config: Config, base: str = "", network: bool = False) -> list:
+    """What would stop training on this computer, checked before anything is downloaded."""
+    from .doctor import FAIL, INFO, OK, WARN, Check, _https
+
+    hw = detect_hardware()
+    base = base or suggest_base(hw)
+    gb = MODEL_GB.get(base, 16.5)
+    checks: list = []
+    if hw.kind == "nvidia":
+        need_vram = gb * 0.45 if gb >= 6 else gb * 1.6  # big models load in 4-bit
+        checks.append(Check("Graphics card", OK if hw.memory_gb >= need_vram else WARN, describe_hardware(hw),
+                            "" if hw.memory_gb >= need_vram else "Pick a smaller model, or it may run out of memory."))
+        driver = _nvidia_driver()
+        try:
+            major = int(driver.split(".")[0])
+        except ValueError:
+            major = 0
+        if major and major < 570:
+            checks.append(Check("Graphics driver", FAIL if major < 525 else WARN, f"Version {driver}.",
+                                "Update it with the NVIDIA app (or from nvidia.com/drivers): training needs "
+                                "version 570 or newer."))
+        elif driver:
+            checks.append(Check("Graphics driver", OK, f"Version {driver}."))
+    elif hw.kind == "apple":
+        checks.append(Check("Graphics card", WARN, describe_hardware(hw),
+                            "Training works on a Mac, but slowly. A PC with an NVIDIA card is much faster."))
+    else:
+        checks.append(Check("Graphics card", WARN, "No supported graphics card found.",
+                            "Training without one is very slow. It works best on a PC with an NVIDIA card."))
+    v = sys.version_info
+    if v >= (3, 15):
+        checks.append(Check("Python", WARN, f"Python {v.major}.{v.minor}.",
+                            "PyTorch may not support this Python yet. Python 3.12 or 3.13 is safest."))
+    need = space_needed(config, base)
+    training_dir(config).mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(training_dir(config)).free / 2**30
+    checks.append(Check("Disk space", OK if free >= need else FAIL, f"{free:.0f} GB free; training {base.replace('Qwen/', '')} needs about {need:.0f} GB.",
+                        "" if free >= need else "Free up some space, or pick a smaller model."))
+    ram = _ram_gb()
+    if ram:
+        checks.append(Check("Memory", OK if ram >= gb * 1.2 else WARN, f"{ram:g} GB.",
+                            "" if ram >= gb * 1.2 else "The last step (folding the training into the model) may be very slow."))
+    try:
+        with urllib.request.urlopen(config.ollama_host.rstrip("/") + "/api/tags", timeout=5):
+            pass
+        checks.append(Check("Ollama", OK, "Running."))
+    except (urllib.error.URLError, OSError, ValueError):
+        checks.append(Check("Ollama", FAIL, f"Not running at {config.ollama_host}.",
+                            "Start Ollama: the trained model is added to it at the end."))
+    if network:
+        checks.append(_https("https://huggingface.co/api/models/" + base, "Hugging Face (to download Qwen)"))
+        checks.append(_https("https://pypi.org/simple/peft/", "PyPI (for the training tools)"))
+    from .training import collect
+
+    n = len(collect(config).examples)
+    checks.append(Check("Lessons", OK if n >= MIN_EXAMPLES else INFO,
+                        f"{n} of the {MIN_EXAMPLES} needed." if n < MIN_EXAMPLES else f"{n} saved.",
+                        "" if n >= MIN_EXAMPLES else "Give 👍 to good replies from your local model."))
+    return checks
 
 
 def describe_hardware(hw: Hardware) -> str:
@@ -270,6 +387,9 @@ def setup_env(config: Config, hw: Hardware, say: Say = print) -> Path:
         if hw.kind == "nvidia":
             _run(pip + ["torch", "--index-url", TORCH_CUDA_INDEX], say)
             _run(pip + PACKAGES + ["bitsandbytes"], say)
+        elif sys.platform.startswith("linux"):  # PyPI's Linux build carries GPU libraries it can't use here
+            _run(pip + ["torch", "--index-url", TORCH_CPU_INDEX], say)
+            _run(pip + PACKAGES, say)
         else:
             _run(pip + ["torch"], say)
             _run(pip + PACKAGES, say)
@@ -323,35 +443,58 @@ class TrainOptions:
     max_len: int = 8192
     force: bool = False
     quant: str = "q8_0"
+    test: bool = False   # a quick run on the smallest model, to show every step works; installs nothing
 
 
 def train(config: Config, opts: TrainOptions, say: Say = print,
           on_progress: Callable[[dict], None] | None = None) -> str:
     hw = detect_hardware()
-    base = opts.base or suggest_base(hw)
+    base = opts.base or (TEST_BASE if opts.test else suggest_base(hw))
     if base not in BASES:
         raise ModelError(f"Pick one of: {', '.join(BASES)}")
-    data, got = export(config)
-    if len(got.examples) < MIN_EXAMPLES and not opts.force:
-        raise ModelError(
-            f"You have {len(got.examples)} good examples; training needs at least {MIN_EXAMPLES} "
-            "(a few hundred is better). Give 👍 to good answers from your local model in the app."
-        )
-    say(f"Training {base} on {len(got.examples)} examples, using {describe_hardware(hw)}.")
+    if opts.test:
+        data = training_dir(config) / "test-example.jsonl"
+        data.parent.mkdir(parents=True, exist_ok=True)
+        data.write_text(json.dumps(TEST_EXAMPLE) + "\n", encoding="utf-8")
+        count = 1
+    else:
+        data, got = export(config)
+        count = len(got.examples)
+        if count < MIN_EXAMPLES and not opts.force:
+            raise ModelError(
+                f"You have {count} good examples; training needs at least {MIN_EXAMPLES} "
+                "(a few hundred is better). Give 👍 to good answers from your local model in the app."
+            )
+    # Stop before downloading gigabytes if something would stop it later.
+    blockers = [c for c in readiness(config, base) if c.status == "fail" and not (opts.test and c.name == "Ollama")]
+    if blockers:
+        raise ModelError("Can't train yet:\n" + "\n".join(f"- {c.name}: {c.detail} {c.fix}".rstrip() for c in blockers))
+    if opts.test:
+        say(f"Test run: training {base} for 2 steps, using {describe_hardware(hw)}. Nothing is installed.")
+    else:
+        say(f"Training {base} on {count} examples, using {describe_hardware(hw)}.")
     py = setup_env(config, hw, say)
     run = training_dir(config) / "runs" / time.strftime("%Y%m%d-%H%M%S")
     run.mkdir(parents=True, exist_ok=True)
     script = training_dir(config) / "train_script.py"
     shutil.copyfile(Path(__file__).with_name("train_script.py"), script)
     common = ["--base", base, "--out", run]
-    _run([py, script, "train", "--data", data, "--epochs", opts.epochs, "--steps", opts.steps,
-          "--accum", opts.accum, "--max-len", opts.max_len, *common], say, on_progress=on_progress)
+    steps, accum = (2, 1) if opts.test else (opts.steps, opts.accum)
+    _run([py, script, "train", "--data", data, "--epochs", opts.epochs, "--steps", steps,
+          "--accum", accum, "--max-len", opts.max_len, *common], say, on_progress=on_progress)
     _run([py, script, "merge", *common], say, on_progress=on_progress)
     say("Converting it to a file Ollama can load…")
     conv = converter_dir(config, say)
     gguf = run / f"{opts.name}.gguf"
     _run([py, conv / "convert_hf_to_gguf.py", run / "merged", "--outtype", opts.quant, "--outfile", gguf], say)
     shutil.rmtree(run / "merged", ignore_errors=True)  # many GB; the GGUF and the adapter are kept
+    if opts.test:
+        ok = gguf.exists() and gguf.stat().st_size > 1_000_000
+        shutil.rmtree(run, ignore_errors=True)
+        if not ok:
+            raise ModelError("The test run finished, but the model file it made looks wrong.")
+        say("Test passed: every step works on this computer. Nothing was installed.")
+        return ""
     install_gguf(config, gguf, BASES[base], opts.name, say)
     (run / "info.json").write_text(json.dumps({
         "base": base, "examples": len(got.examples), "name": opts.name, "finished": time.strftime("%Y-%m-%d %H:%M"),
@@ -377,7 +520,10 @@ def status(config: Config) -> dict:
 
     got = collect(config)
     hw = detect_hardware()
+    from .doctor import as_dicts
+
     return {"examples": got.summary(), "min_examples": MIN_EXAMPLES, "hardware": describe_hardware(hw),
+            "checks": as_dicts(readiness(config)),
             "hardware_kind": hw.kind, "suggested_base": suggest_base(hw), "bases": list(BASES),
             "runs": runs(config)[:5], "using": config.ollama_model if config.provider == "ollama" else ""}
 
@@ -398,6 +544,10 @@ def main(argv: list[str]) -> int:
     t.add_argument("--steps", type=int, default=0, help=argparse.SUPPRESS)
     t.add_argument("--max-len", type=int, default=8192, help=argparse.SUPPRESS)
     t.add_argument("--force", action="store_true", help="Train even with very few examples.")
+    t.add_argument("--test", action="store_true",
+                   help="A quick run on the smallest model, to check every step works here. Installs nothing.")
+    c = sub.add_parser("check", help="Check this computer is ready to train, before anything is downloaded.")
+    c.add_argument("--base", default="", choices=["", *BASES], help="Qwen model you plan to train.")
     u = sub.add_parser("use", help="Make Skein use a model from Ollama.")
     u.add_argument("name", nargs="?", default="skein")
     args = p.parse_args(argv)
@@ -412,8 +562,18 @@ def main(argv: list[str]) -> int:
                   + (f" {got.from_claude} liked replies came from Claude and were left out." if got.from_claude else ""))
         elif args.cmd == "train":
             name = train(config, TrainOptions(base=args.base, name=args.name, epochs=args.epochs, steps=args.steps,
-                                              max_len=args.max_len, force=args.force))
-            print(f"Run `skein model use {name}` to switch to it.")
+                                              max_len=args.max_len, force=args.force, test=args.test))
+            if name:
+                print(f"Run `skein model use {name}` to switch to it.")
+        elif args.cmd == "check":
+            from .doctor import MARK
+
+            checks = readiness(config, args.base, network=True)
+            for ch in checks:
+                print(f"{MARK.get(ch.status, ' ')} {ch.name}: {ch.detail}" + (f"\n    {ch.fix}" if ch.fix else ""))
+            failed = [ch for ch in checks if ch.status == "fail"]
+            print("\n" + ("Fix the ✗ lines first." if failed else "Ready. Try `skein model train --test` for a quick test run."))
+            return 1 if failed else 0
         elif args.cmd == "use":
             use(config, args.name)
             print(f"Skein now uses {args.name} through Ollama.")
@@ -426,7 +586,8 @@ def main(argv: list[str]) -> int:
             print(f"This computer: {s['hardware']}. Suggested model to train: {s['suggested_base']}")
             for r in s["runs"]:
                 print(f"Trained {r['name']} from {r['base']} on {r['examples']} examples ({r['finished']})")
-            print("\nskein model make     make 'skein' from Qwen with Skein's settings\n"
+            print("\nskein model check    check this computer is ready to train\n"
+                  "skein model make     make 'skein' from Qwen with Skein's settings\n"
                   "skein model train    train it on the replies you liked\n"
                   "skein model use      switch Skein to it")
     except ModelError as e:

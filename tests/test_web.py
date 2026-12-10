@@ -1221,3 +1221,32 @@ def test_setup_check_and_voice_state(web):
     assert any(c["name"] == "Ollama" for c in r["checks"])  # the fake one doesn't list models: reported, not raised
     status, g = client.json("GET", "/api/gateway")
     assert status == 200 and "voice" in g and g["voice_installing"] is False
+
+
+def test_model_test_run_from_the_app(web, monkeypatch):
+    """The Test run button trains briefly without any lessons, and says when it passed."""
+    from skein import own_model
+
+    client, _, _ = web
+    started, release = threading.Event(), threading.Event()
+    seen = []
+
+    def fake_train(config, opts, say, progress):
+        seen.append(opts)
+        started.set()
+        release.wait(5)
+        return ""
+
+    monkeypatch.setattr(own_model, "train", fake_train)
+    status, state = client.json("GET", "/api/model")
+    assert status == 200 and any(c["name"] == "Disk space" for c in state["checks"])
+    status, state = client.json("POST", "/api/model/train", {"test": True})
+    assert status == 200 and state["busy"] == "test"
+    assert started.wait(5) and seen[0].test and seen[0].base == ""
+    release.set()
+    for _ in range(50):
+        state = client.json("GET", "/api/model")[1]
+        if not state["busy"]:
+            break
+        time.sleep(0.05)
+    assert state["log"][-1].startswith("Test passed")

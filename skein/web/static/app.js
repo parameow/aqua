@@ -39,6 +39,7 @@
   const TOKEN = localStorage.getItem("skein-token") || "";
   // Opened from a phone over Wi-Fi (not on the computer itself): see phone.py.
   const IS_PHONE_LINK = !["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+  const PHONE_OFFLINE = `Can't reach your computer. Check that it's on with ${BRAND.name} open, and that this phone is on the same Wi-Fi (or Tailscale).`;
 
   // ---- icons ----
   const P = {
@@ -816,7 +817,9 @@
         showPair("This phone isn't connected any more. Pair it again with the code on your computer.");
         return;
       }
-      thread.innerHTML = `<div class="error-card"><div><strong>Can't reach ${esc(BRAND.name)}.</strong> ${esc(e.message)}. Open it again from the ${esc(BRAND.name)} shortcut, or run <code>skein ui</code>.</div></div>`;
+      thread.innerHTML = IS_PHONE_LINK
+        ? `<div class="error-card"><div><strong>${esc(PHONE_OFFLINE)}</strong></div></div>`
+        : `<div class="error-card"><div><strong>Can't reach ${esc(BRAND.name)}.</strong> ${esc(e.message)}. Open it again from the ${esc(BRAND.name)} shortcut, or run <code>skein ui</code>.</div></div>`;
       return;
     }
     // Keep short notes ("Stopped.", "Allowed") that only exist on this page.
@@ -1051,7 +1054,7 @@
     } catch { /* not allowed here */ }
   }
 
-  let bannerTimer = 0, offline = false;
+  let bannerTimer = 0, offline = false, lostAt = 0;
   async function refreshList() {
     try { const st = await api("/api/state"); S.sessions = st.sessions; renderSessions(); } catch { /* next refresh catches up */ }
   }
@@ -1059,6 +1062,7 @@
     const es = new EventSource(`/api/events?t=${encodeURIComponent(TOKEN)}`);
     let lost = false;
     es.onopen = () => {
+      lostAt = 0;
       clearTimeout(bannerTimer);
       $("banner").hidden = true;
       if (offline) { offline = false; updateDocTitle(); }
@@ -1068,8 +1072,10 @@
     es.onerror = () => {
       lost = true;
       clearTimeout(bannerTimer);
+      lostAt = lostAt || Date.now();
       bannerTimer = setTimeout(() => {
-        $("bannerText").textContent = `Reconnecting to ${BRAND.name}…`;
+        // On a phone, a long gap usually means the computer is off or away: say what to check.
+        $("bannerText").textContent = IS_PHONE_LINK && Date.now() - lostAt > 5000 ? PHONE_OFFLINE : `Reconnecting to ${BRAND.name}…`;
         $("banner").hidden = false;
         offline = true;
         updateDocTitle();
@@ -1687,6 +1693,11 @@
     const r = anchor.getBoundingClientRect();
     const z = zoom();
     const w = el.offsetWidth * z, h = el.offsetHeight * z;
+    if (opts.beside) {  // to the right of a rail button
+      el.style.left = `${(r.right + 6) / z}px`;
+      el.style.top = `${Math.max(8, Math.min(r.top, window.innerHeight - h - 8)) / z}px`;
+      return;
+    }
     let left = opts.alignRight ? r.right - w : r.left;
     left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
     const box = anchor.closest("#composerBox");
@@ -1961,14 +1972,42 @@
   $("collapseBtn").addEventListener("click", toggleSidebar);
   $("expandBtn").addEventListener("click", toggleSidebar);
   $("newChat").addEventListener("click", newChat);
-  $("themeBtn").addEventListener("click", cycleTheme);
+  // More: the views you open now and then, kept off the rail so it stays short.
+  const MORE_PANELS = [
+    ["team", "team", "Team", "Bring in Claude, ChatGPT and other helpers"],
+    ["memory", "bulb", "Memory", `What ${BRAND.name} remembers about you`],
+    ["skills", "book", "Skills", "Ways of doing things it has learned"],
+    ["model", "cube", "Your own model", "Train a model on answers you liked"],
+  ];
+  $("moreBtn").addEventListener("click", (e) => {
+    if (menu?.anchor === e.currentTarget) { closeMenu(); return; }
+    const html = MORE_PANELS.map(([name, ic, label, sub]) => `<button class="menu-item${panel === name ? " active" : ""}" type="button" role="menuitem" data-open="${name}">${icon(ic)}<span class="mi-main">${label}<small>${esc(sub)}</small></span></button>`).join("");
+    openMenu(e.currentTarget, html, (b) => { closeSide(); openPanel(b.dataset.open); }, { beside: true });
+  });
   $("keysBtn").addEventListener("click", () => showShortcuts());
+  // Phones: swipe in from the left edge to show the chat list, and swipe left to hide it.
+  let swipe = null;
+  document.addEventListener("touchstart", (e) => {
+    if (!narrow() || e.touches.length !== 1 || modal) { swipe = null; return; }
+    const t = e.touches[0], open = app.classList.contains("side-open");
+    swipe = (open || t.clientX < 28) ? { x: t.clientX, y: t.clientY, open } : null;
+  }, { passive: true });
+  document.addEventListener("touchend", (e) => {
+    if (!swipe) return;
+    const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
+    const wasOpen = swipe.open;
+    swipe = null;
+    if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.7) return;  // a scroll, not a swipe
+    if (!wasOpen && dx > 0) toggleSidebar();
+    else if (wasOpen && dx < 0) closeSide();
+  }, { passive: true });
   // Rail: the chat list button is lit while the list shows; a panel's button while its tab is open.
   function markRail() {
     const listShown = narrow() ? app.classList.contains("side-open") : document.documentElement.dataset.side !== "collapsed";
     $("expandBtn").classList.toggle("active", listShown && !panel);
     $("expandBtn").setAttribute("aria-pressed", String(listShown));
     document.querySelectorAll(".rail [data-panel]").forEach((b) => b.classList.toggle("active", b.dataset.panel === panel));
+    $("moreBtn").classList.toggle("active", MORE_PANELS.some(([name]) => name === panel));
   }
 
   // The steel accent has a steel logo (a custom logo stays as it is: the server sends it for both).
@@ -1985,14 +2024,8 @@
     showTheme();
     if (panel === "settings") renderPanel();
   }
-  // The rail button shows the current theme; the browser's bar takes the frame's colour.
+  // The browser's bar takes the frame's colour.
   function showTheme() {
-    const t = getTheme();
-    const name = { light: "light", dark: "dark", system: "same as your computer" }[t];
-    const b = $("themeBtn");
-    b.innerHTML = icon({ light: "sun", dark: "moon", system: "monitor" }[t]);
-    b.title = `Theme: ${name}`;
-    b.setAttribute("aria-label", `Theme: ${name}. Click to switch`);
     const css = getComputedStyle(document.documentElement);
     const deep = css.getPropertyValue("--bar").trim() || css.getPropertyValue("--deep").trim();
     if (deep) $("themeColor").setAttribute("content", deep);
@@ -2357,7 +2390,7 @@
     $("panelTab").hidden = true;
     $("chatTab").classList.add("active");
     markRail();
-    if (was) document.querySelector(`.rail [data-panel="${was}"]`)?.focus({ preventScroll: true });
+    if (was) (document.querySelector(`.rail [data-panel="${was}"]`) || $("moreBtn")).focus({ preventScroll: true });
   }
   const PANEL_TABS = { team: ["team", "Team"], memory: ["bulb", "Memory"], skills: ["book", "Skills"], scheduled: ["clock", "Scheduled"], connections: ["plug", "Connections"], model: ["cube", "Your model"], settings: ["sliders", "Settings"] };
   document.querySelectorAll("[data-panel]").forEach((b) => b.addEventListener("click", () => (panel === b.dataset.panel ? closePanel() : openPanel(b.dataset.panel))));
@@ -2637,10 +2670,20 @@
         <label class="lbl">Start from<select class="field" id="modelBase"${busy ? " disabled" : ""}>${m.bases.map((b) => `<option value="${esc(b)}"${b === m.suggested_base ? " selected" : ""}>${esc(b.replace("Qwen/", ""))}${BASE_NOTES[b] ? ` (${BASE_NOTES[b]})` : ""}${b === m.suggested_base ? " · suggested" : ""}</option>`).join("")}</select></label>
         <div class="meter big" id="modelBar" hidden><i></i><small></small></div>
         <pre class="model-log mono" id="modelLog" hidden></pre>
-        <div class="actions"><button class="btn small${ready ? " primary" : ""}" type="button" data-model-train${busy ? " disabled" : ""}>${busy === "train" ? '<span class="spinner" aria-hidden="true"></span>Training…' : `${icon("bolt")}Train`}</button>${busy === "make" ? '<span class="fine">Making “skein”…</span>' : ""}</div>
+        ${readyList(m.checks)}
+        <div class="actions"><button class="btn small${ready ? " primary" : ""}" type="button" data-model-train${busy ? " disabled" : ""}>${busy === "train" ? '<span class="spinner" aria-hidden="true"></span>Training…' : `${icon("bolt")}Train`}</button><button class="btn small ghost" type="button" data-model-test${busy ? " disabled" : ""} title="Trains the smallest Qwen for 2 steps to show every step works here. Installs nothing.">${busy === "test" ? '<span class="spinner" aria-hidden="true"></span>Testing…' : "Test run"}</button>${busy === "make" ? '<span class="fine">Making “skein”…</span>' : ""}</div>
         <p class="fine">${ready ? "Takes from about 20 minutes to a few hours. You can keep chatting meanwhile." : `Needs ${need - ex.examples} more ${need - ex.examples === 1 ? "lesson" : "lessons"} first.`} When it finishes, your trained model replaces “skein” in Ollama.</p></section>
       <p class="fine">Qwen is made by Alibaba and shared under the Apache 2.0 licence, so the trained model is yours to keep and use. On another computer, run <code>skein model train</code>.</p>`;
     paintModelLog();
+  }
+  // What would stop training here (disk, driver, Ollama…), checked before anything downloads.
+  function readyList(checks) {
+    const shown = (checks || []).filter((c) => c.name !== "Lessons");
+    if (!shown.length) return "";
+    const bad = shown.filter((c) => c.status === "fail" || c.status === "warn");
+    const ic = { ok: "check", warn: "alert", fail: "x", info: "dot" };
+    const row = (c) => `<li class="${esc(c.status)}"><span class="mark">${icon(ic[c.status] || "dot")}</span><span><strong>${esc(c.name)}</strong> ${esc(c.detail)}${c.fix ? `<small>${esc(c.fix)}</small>` : ""}</span></li>`;
+    return `<details class="ready-list"${bad.some((c) => c.status === "fail") ? " open" : ""}><summary>${bad.length ? `${bad.length} ${bad.length === 1 ? "thing" : "things"} to check before training` : "This computer is ready to train"}</summary><ul class="checks">${shown.map(row).join("")}</ul></details>`;
   }
   async function modelAction(action, data) {
     try {
@@ -3094,6 +3137,7 @@
     const gw = (name) => t.closest(`[data-gw-${name}]`);
     if (t.closest("[data-model-make]")) { modelAction("make", {}); return; }
     if (t.closest("[data-model-train]")) { modelAction("train", { base: $("modelBase")?.value || "" }); return; }
+    if (t.closest("[data-model-test]")) { modelAction("train", { test: true }); return; }
     const mu = t.closest("[data-model-use]");
     if (mu) { modelAction("use", { name: mu.dataset.modelUse }); return; }
     if (t.closest("[data-doctor]")) { openDoctor(); return; }
