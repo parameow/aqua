@@ -7,10 +7,11 @@ import base64
 import hashlib
 import os
 import socket
-import ssl
 import struct
 import threading
 from urllib.parse import urlsplit
+
+from .net import ssl_context
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_MESSAGE = 16 * 1024 * 1024
@@ -32,7 +33,7 @@ class WebSocket:
         port = u.port or (443 if u.scheme == "wss" else 80)
         sock = socket.create_connection((host, port), timeout=timeout)
         if u.scheme == "wss":
-            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
+            sock = ssl_context().wrap_socket(sock, server_hostname=host)
         self.sock = sock
         self._send_lock = threading.Lock()
         self._buf = b""

@@ -340,6 +340,64 @@ def test_telegram_reports_a_bad_token(telegram):
     assert "BotFather" in gateway.status["telegram"]["error"]
 
 
+# -- certificates -----------------------------------------------------------------------
+
+
+@pytest.fixture
+def https_telegram(tmp_path, monkeypatch):
+    """FakeTelegram behind HTTPS with a certificate nobody trusts yet."""
+    import shutil
+    import ssl
+    import subprocess
+
+    from skein.gateway import net
+
+    if not shutil.which("openssl"):
+        pytest.skip("needs openssl to make a test certificate")
+    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+                    "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+    fake = FakeTelegram()
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(cert, key)
+    fake.server.socket = ctx.wrap_socket(fake.server.socket, server_side=True)
+    monkeypatch.setattr(TelegramAdapter, "api", fake.url.replace("http:", "https:"))
+    monkeypatch.setattr(net, "_context", None)
+    monkeypatch.delenv("SSL_CERT_DIR", raising=False)
+    yield fake, cert
+    fake.close()
+    net._context = None
+
+
+def test_an_untrusted_certificate_is_explained(https_telegram, config):
+    _fake, _cert = https_telegram
+    gateway = Gateway(config)
+    adapter = TelegramAdapter(gateway, "123:abc")
+    t = threading.Thread(target=adapter.run, daemon=True)
+    t.start()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and not gateway.status.get("telegram", {}).get("error"):
+        time.sleep(0.05)
+    adapter.stop()
+    t.join(5)
+    status = gateway.status["telegram"]
+    assert status["state"] == "connecting"
+    assert "security certificate" in status["error"] and "VPN" in status["error"]
+
+
+def test_certificates_the_computer_trusts_are_trusted(https_telegram, config, monkeypatch):
+    # Trusting the certificate system-wide (here through SSL_CERT_FILE) is enough for the bot.
+    _fake, cert = https_telegram
+    monkeypatch.setenv("SSL_CERT_FILE", str(cert))
+    gateway = Gateway(config)
+    adapter = TelegramAdapter(gateway, "123:abc")
+    assert adapter.call("getMe")["username"] == "skein_test_bot"
+    from skein.gateway import net
+    pytest.importorskip("truststore")
+    assert type(net.ssl_context()).__module__.startswith("truststore")  # the system checks, like a browser
+
+
 # -- Discord, against a fake gateway and REST API ------------------------------------------
 
 

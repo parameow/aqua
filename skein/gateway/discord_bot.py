@@ -17,6 +17,7 @@ import urllib.request
 from .core import Adapter, Incoming
 from .format import split_message
 from .websocket import WebSocket, WebSocketClosed
+from .net import reach_error, urlopen
 
 API = "https://discord.com/api/v10"
 GATEWAY = "wss://gateway.discord.gg/?v=10&encoding=json"
@@ -71,7 +72,7 @@ class DiscordAdapter(Adapter):
                 **({"Content-Type": "application/json"} if data is not None else {}),
             })
             try:
-                with urllib.request.urlopen(req, timeout=_wait) as r:
+                with urlopen(req, timeout=_wait) as r:
                     raw = r.read()
                     return json.loads(raw) if raw else None
             except urllib.error.HTTPError as e:
@@ -97,7 +98,7 @@ class DiscordAdapter(Adapter):
                 self.gateway.set_status(self.platform, "error", msg)
                 return
             except OSError as e:
-                self.gateway.set_status(self.platform, "connecting", f"Couldn't reach Discord ({e}). Retrying…")
+                self.gateway.set_status(self.platform, "connecting", reach_error("Discord", e))
                 if self.stopped.wait(15):
                     return
         self.bot_id = str(me.get("id", ""))
@@ -223,7 +224,7 @@ class DiscordAdapter(Adapter):
             ctype = str(att.get("content_type") or "").split(";")[0]
             if ctype in IMAGE_TYPES and (att.get("size") or 0) <= MAX_IMAGE and att.get("url"):
                 try:
-                    with urllib.request.urlopen(att["url"], timeout=60) as r:
+                    with urlopen(att["url"], timeout=60) as r:
                         data = r.read(MAX_IMAGE + 1)
                     if len(data) <= MAX_IMAGE:
                         images.append({"media_type": ctype, "data": base64.b64encode(data).decode()})
