@@ -3127,6 +3127,7 @@
     const accent = document.documentElement.dataset.accent || "jade", size = store.get("skein-size", "normal");
     const look = document.documentElement.dataset.look === "silk" ? "silk" : "plain";
     const quick = Object.entries(c.quick_commands || {});
+    const safe = c.safe_folders || [];
     const off = new Set(c.disabled_tools || []);
     return `<section class="setting"><span class="lbl">Appearance</span>
         <div class="seg compact" style="--n:3" role="group" aria-label="Theme">${seg("theme", theme, [["light", "Light", "", "sun"], ["dark", "Dark", "", "moon"], ["system", "System", "", "monitor"]])}</div>
@@ -3166,6 +3167,13 @@
       <section class="setting"><span class="lbl">Working folder</span>
         <div class="fs-row" style="margin:0"><code class="field" style="font-family:var(--font-mono);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(S.cwd_display)}</code><button class="btn" type="button" data-change-folder>Change…</button></div>
         <p class="fine">Each chat keeps its own folder. A new chat starts in the last one you picked.</p></section>
+      <section class="setting"><span class="lbl">Safe folders</span>
+        <p class="fine">Keep ${esc(BRAND.name)} to the folders you list here: it won't open, change or search files anywhere else. Leave the list empty for no limit.</p>
+        ${safe.length ? `<div class="quick-list safe-list">${safe.map((f, i) => `<div class="req"><span class="req-who"><code>${esc(f)}</code></span><button class="btn ghost small" type="button" data-safe-remove="${i}">Remove</button></div>`).join("")}</div>`
+          : `<p class="fine">No limit right now. ${esc(BRAND.name)} can use any file your account can.</p>`}
+        <form class="safe-add" data-safe-add><input class="field" name="path" placeholder="Full path, e.g. ${esc(S.cwd || "")}" spellcheck="false" autocomplete="off" aria-label="Folder to add"><button class="btn" type="submit">${icon("plus")}Add</button></form>
+        ${safe.length && S.cwd_safe === false ? `<p class="fine">Your working folder isn't one of these, so every command there will ask you first.</p>` : ""}
+        <p class="fine">${esc(BRAND.name)}'s own folder (<code>${esc(S.skein_home || "~/.skein")}</code>) is always allowed. Commands and helpers are different: they can reach any folder, so this can't lock them in. Instead, one that works outside these folders always asks you first, even when ${esc(BRAND.name)} isn't asking about anything else. Think of it as a guard rail, not a locked door.</p></section>
       <details class="adv"${isOllama ? " open" : ""}><summary>${icon("chev").replace("<svg", '<svg class="chev"')}Local model (Ollama)</summary>
         <div class="two">
           <label class="setting"><span class="lbl">Ollama address</span><input class="field" id="setHost" value="${esc(c.ollama_host)}" spellcheck="false" data-setting="ollama_host"></label>
@@ -3363,6 +3371,13 @@
     const sz = t.closest("button[data-size]");
     if (sz) { setLook("size", sz.dataset.size); return; }
     if (t.closest("[data-soul-save]")) { applySetting({ soul: $("soulBox").value }, $("soulBox").value.trim() ? "Saved. Your instructions apply from your next new chat." : "Instructions cleared."); return; }
+    const sr = t.closest("[data-safe-remove]");
+    if (sr) {
+      const safe = [...(S.config.safe_folders || [])];
+      const [gone] = safe.splice(Number(sr.dataset.safeRemove), 1);
+      applySetting({ safe_folders: safe }, safe.length ? `Removed ${gone}.` : `Removed ${gone}. No safe folders now, so there's no limit.`);
+      return;
+    }
     const qr = t.closest("[data-quick-remove]");
     if (qr) {
       const q = { ...(S.config.quick_commands || {}) };
@@ -3453,6 +3468,20 @@
         renderPanel();
         toast(was ? "Saved." : "Scheduled.");
       } catch (err) { $("schedError").textContent = err.message; }
+      return;
+    }
+    const sa = e.target.closest("[data-safe-add]");
+    if (sa) {
+      e.preventDefault();
+      const field = sa.elements.path, path = field.value.trim();
+      if (!path) { field.focus(); return; }
+      // Not applySetting: a typo in the path shouldn't wipe what you typed.
+      try {
+        await api("/api/settings", { safe_folders: [...(S.config.safe_folders || []), path] });
+        await refresh();
+        renderPanel();
+        toast(`Added. ${BRAND.name} will only use files in your safe folders.`);
+      } catch (err) { toast(err.message, 6000); field.focus(); }
       return;
     }
     const qa = e.target.closest("[data-quick-add]");

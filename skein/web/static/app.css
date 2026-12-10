@@ -820,6 +820,9 @@ details.adv[open] > summary { margin-bottom: 12px; }
 .job-prompt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink); }
 .quick-add { display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr) auto; gap: 8px; }
 .quick-add .field { font-size: 13px; }
+.safe-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.safe-add .field { font-size: 13px; font-family: var(--font-mono); }
+.safe-list .req-who code { overflow-wrap: anywhere; }
 .swatches { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .swatch { width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--sw); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); padding: 0; }
 .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--ink); }

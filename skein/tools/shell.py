@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 
-from . import jobs
+from . import jobs, safe_folders
 from .danger import DANGER_MARK, blocked, risky
 from .base import Tool, ToolContext, ToolError
 
@@ -54,15 +54,29 @@ def is_read_only(command: str) -> bool:
     return head in READ_ONLY
 
 
+def _workdir(args: dict, ctx: ToolContext) -> str:
+    """The folder a command runs in: the chat's folder, or workdir (relative to the chat's folder)."""
+    where = os.path.expanduser(args.get("workdir") or str(ctx.cwd))
+    return os.path.join(str(ctx.cwd), where)
+
+
 def _approval(args: dict, ctx: ToolContext) -> str | None:
     cmd = args["command"]
     if blocked(cmd):
         return None  # refused when it runs; no point asking
-    where = args.get("workdir") or str(ctx.cwd)
+    where = _workdir(args, ctx)
+    warnings = []
     why = risky(cmd)
     if why:
+        warnings.append(f"Careful: this command {why}.")
+    # A command can't be kept inside the safe folders, so one that obviously reaches outside
+    # them asks first, even read-only ones (a guard rail, not a sandbox).
+    places = safe_folders.outside(cmd, where, ctx.config)
+    if places:
+        warnings.append(safe_folders.warning(places))
+    if warnings:
         # Asked even when approvals are switched off.
-        return f"{DANGER_MARK}Careful: this command {why}.\nRun shell command in {where}:\n  {cmd}"
+        return f"{DANGER_MARK}{' '.join(warnings)}\nRun shell command in {where}:\n  {cmd}"
     if is_read_only(cmd):
         return None
     return f"Run shell command in {where}:\n  {cmd}"
@@ -103,7 +117,7 @@ def _run(args: dict, ctx: ToolContext) -> str:
             "Tell the user; if they really want it, they can run it themselves in a terminal."
         )
     timeout = int(args.get("timeout") or ctx.config.shell_timeout)
-    workdir = os.path.expanduser(args.get("workdir") or str(ctx.cwd))
+    workdir = _workdir(args, ctx)
     if not os.path.isdir(workdir):
         raise ToolError(f"workdir does not exist: {workdir}")
     background = bool(args.get("background"))

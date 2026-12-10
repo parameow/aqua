@@ -41,7 +41,7 @@ from ..config import SOUL_LIMIT, Config
 from ..gateway.store import PLATFORMS
 from ..prompt import PERSONALITIES
 from ..schedule import parse_when, describe, next_run
-from ..tools import TOOL_GROUPS
+from ..tools import TOOL_GROUPS, safe_folders
 from ..display import display_items, export_filename, export_markdown, summarize_args, tool_meta
 from ..errors import friendly_error
 from ..ollama import OllamaError, list_models, normalize_host
@@ -645,6 +645,8 @@ class App:
             allowed["disabled_tools"] = sorted(set(off))
         if "quick_commands" in updates:
             allowed["quick_commands"] = _check_quick_commands(updates["quick_commands"])
+        if "safe_folders" in updates:
+            allowed["safe_folders"] = _check_safe_folders(updates["safe_folders"], safe_folders.chosen(self.config))
         if "soul" in updates:
             soul = str(updates["soul"] or "").strip()
             if len(soul) > SOUL_LIMIT:
@@ -941,8 +943,12 @@ class App:
                 "personality": cfg.personality,
                 "disabled_tools": list(cfg.disabled_tools or []),
                 "quick_commands": dict(cfg.quick_commands or {}),
+                "safe_folders": safe_folders.chosen(cfg),
                 "soul": cfg.soul(),
             },
+            # Skein's own folder (always allowed), and whether this chat's folder is a safe one.
+            "skein_home": display_path(cfg.home),
+            "cwd_safe": safe_folders.allowed(agent.cwd, cfg),
             "personalities": list(PERSONALITIES),
             "tool_groups": TOOL_GROUPS,
             "soul_limit": SOUL_LIMIT,
@@ -968,6 +974,36 @@ class App:
             },
             "skills": [{"name": s.name, "description": s.description} for s in agent.skills.list()],
         }
+
+
+def _check_safe_folders(value, current: list) -> list[str]:
+    """Full paths of folders, each once. A new one must exist; one already on the list stays even
+    if it's gone for now (an unplugged drive)."""
+    if not isinstance(value, list) or len(value) > 50:
+        raise ValueError("safe_folders must be a list of up to 50 folders")
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        raw = item.strip().strip('"').strip() if isinstance(item, str) else ""
+        if not raw:
+            raise ValueError("Each safe folder needs a folder path")
+        if raw in current:
+            path = raw
+        else:
+            p = Path(os.path.expanduser(raw))
+            if not p.is_absolute():
+                raise ValueError(f"Type the folder's full path, like {Path.home() / 'Documents'}")
+            if not p.is_dir():
+                raise ValueError(f"There's no folder at {p}")
+            path = os.path.abspath(p)
+        try:
+            key = os.path.normcase(str(Path(path).resolve()))
+        except (OSError, RuntimeError):
+            key = os.path.normcase(path)
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+    return out
 
 
 def _check_quick_commands(value) -> dict:
@@ -1261,6 +1297,8 @@ def make_handler(app: App, token: str, port: int, for_phones: bool = False):
                 body = self._body(MAX_CHAT_BODY if url.path in ("/api/chat", "/api/extract") else 1_000_000)
             except ValueError as e:
                 return self._error(413 if "too large" in str(e) else 400, str(e))
+            if for_phones and url.path == "/api/settings" and "safe_folders" in body:
+                return self._error(403, "Safe folders can only be changed on the computer")
             try:
                 return self._post(url.path, body)
             except Busy:
