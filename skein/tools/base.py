@@ -25,6 +25,10 @@ class ToolContext:
     progress: Callable[[str], None] = lambda _text: None
     # Called with a file's path right before a tool changes it, so it can be undone.
     checkpoint: Callable[[Any], None] = lambda _path: None
+    # Where the conversation is happening: "app", "terminal", "telegram:<chat>" or "discord:<channel>".
+    origin: str = "app"
+    # The chat this is (so recall can leave it out).
+    session_id: str = ""
 
 
 @dataclass

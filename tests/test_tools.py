@@ -38,8 +38,12 @@ def test_tool_definitions_stream_inputs(memory, skills):
     assert all(d["eager_input_streaming"] is True for d in defs)
     assert [d["name"] for d in defs] == [
         "run_shell", "read_file", "write_file", "edit_file", "list_files", "search_files",
-        "memory", "skill_view", "skill_manage", "delegate",
+        "memory", "skill_view", "skill_manage", "delegate", "schedule", "recall",
     ]
+    # Groups switched off in Settings leave their tools out.
+    names = [d["name"] for d in build_registry(memory, skills, ["shell", "team", "recall"]).definitions()]
+    assert "run_shell" not in names and "delegate" not in names and "recall" not in names
+    assert "read_file" in names and "schedule" in names
 
 
 def test_is_read_only():

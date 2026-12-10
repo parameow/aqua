@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 import pytest
 
 from skein.display import display_items, summarize_args
+from skein.session import Session
 from skein.web.server import App, make_handler
 
 from .test_ollama import FakeOllama, chunk, final
@@ -998,3 +999,92 @@ def test_drop_from_prunes_reasoning(config):
     assert len(s.messages) == 2 and s.thinking == {"1": "x"}
     assert user_text([{"type": "text", "text": NOTE_PREFIX + "hi)"}, {"type": "text", "text": "typed"}]) == "typed"
     assert user_text([{"type": "tool_result", "tool_use_id": "t", "content": "x"}]) is None
+
+
+# -- Telegram/Discord, scheduled tasks and customising ------------------------------------
+
+
+def test_connections_api(web):
+    client, app, _ = web
+    status, data = client.json("GET", "/api/gateway")
+    assert status == 200 and data["configured"] == {"telegram": False, "discord": False}
+    status, err = client.json("POST", "/api/gateway/token", {"platform": "telegram", "token": "not a token"})
+    assert status == 400 and "BotFather" in err["error"]
+    token = "123456789:" + "A" * 35
+    status, data = client.json("POST", "/api/gateway/token", {"platform": "telegram", "token": f"  {token}\n"})
+    assert status == 200 and data["configured"]["telegram"] is True
+    assert token not in json.dumps(data)  # the page never sees the token
+    assert app.background.gateway.store.token("telegram") == token
+    assert client.json("POST", "/api/gateway/token", {"platform": "slack", "token": "x"})[0] == 400
+    # Someone asks to talk to Skein; you allow them from the app.
+    code, _ = app.background.gateway.store.request("telegram", "42", "Sam", "42")
+    _, data = client.json("GET", "/api/gateway")
+    assert data["pending"] == [{"platform": "telegram", "name": "Sam", "code": code, "at": data["pending"][0]["at"]}]
+    assert client.json("POST", "/api/gateway/allow", {"code": "000000" if code != "000000" else "111111"})[0] == 400
+    _, data = client.json("POST", "/api/gateway/allow", {"code": code})
+    assert data["allowed"] == [{"platform": "telegram", "user_id": "42", "name": "Sam"}] and data["pending"] == []
+    _, data = client.json("POST", "/api/gateway/forget", {"platform": "telegram", "user_id": "42"})
+    assert data["allowed"] == []
+    _, data = client.json("POST", "/api/gateway/remove", {"platform": "telegram"})
+    assert data["configured"]["telegram"] is False
+
+
+def test_schedules_api(web):
+    client, app, _ = web
+    status, check = client.json("POST", "/api/schedule/check", {"when": "weekdays at 9am"})
+    assert status == 200 and check["describe"] == "weekdays at 9am" and check["next_run"]
+    status, err = client.json("POST", "/api/schedule/check", {"when": "sometime"})
+    assert status == 400 and "every day at 8am" in err["error"]
+    status, data = client.json("POST", "/api/schedule/save", {"name": "News", "prompt": "Summarise the news",
+                                                              "when": "every day at 8am", "deliver": "app"})
+    assert status == 200 and data["jobs"][0]["describe"] == "every day at 8am" and data["jobs"][0]["enabled"]
+    assert data["targets"] == [{"value": "app", "label": "The app"}]
+    job = data["jobs"][0]
+    _, data = client.json("POST", "/api/schedule/save", {"id": job["id"], "name": "News", "prompt": "Just headlines",
+                                                         "when": "every day at 7am", "deliver": "app"})
+    assert data["jobs"][0]["prompt"] == "Just headlines" and data["jobs"][0]["describe"] == "every day at 7am"
+    _, data = client.json("POST", "/api/schedule/toggle", {"id": job["id"], "enabled": False})
+    assert data["jobs"][0]["enabled"] is False
+    assert client.json("POST", "/api/schedule/save", {"prompt": "", "when": "at 9am"})[0] == 400
+    assert client.json("POST", "/api/schedule/save", {"prompt": "x", "when": "at 9am", "deliver": "email"})[0] == 400
+    _, data = client.json("POST", "/api/schedule/delete", {"id": job["id"]})
+    assert data["jobs"] == []
+    assert client.json("POST", "/api/schedule/run", {"id": "nope"})[0] == 400
+
+
+def test_customising(web):
+    client, app, _ = web
+    _, state = client.json("GET", "/api/state")
+    assert state["config"]["personality"] == "default" and "teacher" in state["personalities"]
+    assert "recall" in state["tool_groups"] and state["config"]["soul"] == ""
+    assert client.json("POST", "/api/settings", {"personality": "pirate"})[0] == 400
+    assert client.json("POST", "/api/settings", {"disabled_tools": ["shell", "lasers"]})[0] == 400
+    assert client.json("POST", "/api/settings", {"quick_commands": {"new": "x"}})[0] == 400
+    assert client.json("POST", "/api/settings", {"quick_commands": {"bad name!": "x"}})[0] == 400
+    assert client.json("POST", "/api/settings", {"soul": "x" * 5000})[0] == 400
+    status, _ = client.json("POST", "/api/settings", {
+        "personality": "friendly", "disabled_tools": ["team", "shell", "team"],
+        "quick_commands": {"/Standup": " Summarise yesterday "}, "soul": "Call me Captain."})
+    assert status == 200
+    _, state = client.json("GET", "/api/state")
+    c = state["config"]
+    assert c["personality"] == "friendly" and c["disabled_tools"] == ["shell", "team"]
+    assert c["quick_commands"] == {"standup": "Summarise yesterday"} and c["soul"] == "Call me Captain."
+    assert json.loads((app.config.home / "config.json").read_text())["personality"] == "friendly"
+    # A new chat uses them: no shell tool, the personality and your instructions in its prompt.
+    client.json("POST", "/api/new", {})
+    assert "Call me Captain." in app.agent.session.system and "warm and encouraging" in app.agent.session.system
+    assert "run_shell" not in [d["name"] for d in app.agent.registry.definitions()]
+    client.json("POST", "/api/settings", {"soul": ""})
+    assert not app.config.soul_path.exists()
+
+
+def test_chats_from_telegram_are_marked(web):
+    client, app, _ = web
+    s = Session(app.config)
+    s.title, s.source = "From my phone", "telegram"
+    s.messages = [{"role": "user", "content": "hi"}]
+    s.save()
+    _, state = client.json("GET", "/api/state")
+    row = next(r for r in state["sessions"] if r["id"] == s.id)
+    assert row["source"] == "telegram"

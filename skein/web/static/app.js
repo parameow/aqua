@@ -83,6 +83,9 @@
     at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
     slash: '<path d="M15 4 9 20"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    plug: '<path d="M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4"/>',
+    send: '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/>',
+    discord: '<path d="M8 7c-1.5.3-2.8.8-4 1.6C2.7 12 2.4 15.3 2.8 18c1.4 1 2.9 1.7 4.4 2l1-1.8M16 7c1.5.3 2.8.8 4 1.6 1.3 3.4 1.6 6.7 1.2 9.4-1.4 1-2.9 1.7-4.4 2l-1-1.8M7 17.5c3.3 1.3 6.7 1.3 10 0M8 7.5c2.6-.8 5.4-.8 8 0"/><circle cx="9" cy="13" r="1.2"/><circle cx="15" cy="13" r="1.2"/>',
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
     eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
     external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
@@ -103,6 +106,8 @@
     web_search: ["globe", "Searched the web for", "Searching the web for"],
     web_fetch: ["globe", "Read", "Reading"],
     delegate: ["team", "Asked", "Asking"],
+    schedule: ["clock", "Scheduled", "Scheduling"],
+    recall: ["search", "Searched past chats for", "Searching past chats for"],
   };
   // How a run of finished steps is summed up: [one, many (n)]
   const STEP_WORDS = {
@@ -117,6 +122,8 @@
     skill_manage: ["Updated a skill", (n) => `Updated ${n} skills`],
     web_search: ["Searched the web", (n) => `Searched the web ${n} times`],
     web_fetch: ["Read a web page", (n) => `Read ${n} web pages`],
+    schedule: ["Scheduled a task", (n) => `Changed ${n} scheduled tasks`],
+    recall: ["Searched past chats", (n) => `Searched past chats ${n} times`],
   };
   const HELPERS = [
     { key: "claude", name: "Claude", maker: "Anthropic", letter: "C", note: "Careful coding and big changes" },
@@ -583,12 +590,15 @@
     if (thread.querySelector(".welcome")) renderThread();
   }
   let renaming = null;
+  const SOURCES = { telegram: ["send", "From Telegram"], discord: ["discord", "From Discord"], schedule: ["clock", "Scheduled task"] };
   function sessionRow(s, q, group) {
     const active = s.id === S.session.id ? " active" : "";
     if (renaming === s.id) return `<div class="session${active}" data-id="${esc(s.id)}"><input id="renameBox" value="${esc(s.title)}" aria-label="Chat name" maxlength="120"></div>`;
     const pin = group === "Pinned" ? icon("pin").replace("<svg", '<svg class="pin"') : "";
+    const from = SOURCES[s.source];
+    const src = from ? `<span class="src" title="${esc(from[1])}">${icon(from[0])}</span>` : "";
     return `<div class="session${active}" data-id="${esc(s.id)}">
-        <button class="session-btn" type="button" data-session="${esc(s.id)}" title="${esc(s.snippet || s.title)}">${pin}<span>${highlightMatch(s.title, q)}</span></button>
+        <button class="session-btn" type="button" data-session="${esc(s.id)}" title="${esc((from ? from[1] + ": " : "") + (s.snippet || s.title))}">${pin}${src}<span>${highlightMatch(s.title, q)}</span></button>
         <button class="session-more" type="button" data-more="${esc(s.id)}" aria-label="More for ${esc(s.title)}" aria-haspopup="menu">${icon("dots")}</button></div>`;
   }
   // Searching the list looks at titles at once, then inside every chat (what you wrote,
@@ -906,6 +916,21 @@
       updateDocTitle();
     },
     settings() { refresh(); },
+    gateway() { if (panel === "connections") renderPanel(); },
+    gateway_request(ev) {
+      const where = ev.platform === "discord" ? "Discord" : "Telegram";
+      toast(`${ev.name || "Someone"} on ${where} wants to talk to ${BRAND.name}. Open Connections to allow them.`, 7000);
+      notify(`Someone wants to talk to ${BRAND.name}`, `${ev.name || "Someone"} on ${where}. Open Connections in ${BRAND.name} to allow them.`);
+      if (panel === "connections") renderPanel();
+    },
+    gateway_chat() { refreshList(); },
+    schedules() { if (panel === "scheduled") renderPanel(); },
+    scheduled(ev) {
+      toast(`⏰ ${ev.name}: ${ev.ok ? "done" : "had a problem"}.${ev.in_app ? " The result is in your chat list." : ""}`, 6000);
+      notify(`⏰ ${ev.name}`, String(ev.text || "").replace(/[#*`>_~]/g, "").slice(0, 160));
+      refreshList();
+      if (panel === "scheduled") renderPanel();
+    },
     async turn_end(ev) {
       endLive();
       lastError = ev.error || null;
@@ -932,6 +957,9 @@
   }
 
   let bannerTimer = 0, offline = false;
+  async function refreshList() {
+    try { const st = await api("/api/state"); S.sessions = st.sessions; renderSessions(); } catch { /* next refresh catches up */ }
+  }
   function connect() {
     const es = new EventSource(`/api/events?t=${encodeURIComponent(TOKEN)}`);
     let lost = false;
@@ -1068,7 +1096,7 @@
   async function send(text) {
     if (!S) return;  // not connected yet (or opened without its link)
     const pics = text === undefined ? pictures() : [];
-    text = (text ?? composeMessage()).trim();
+    text = expandQuick((text ?? composeMessage()).trim());
     if (!text && !pics.length) return;
     closeSuggest();
     if (input.value.trim()) {
@@ -1187,6 +1215,15 @@
     { cmd: "theme", desc: "Switch between light, dark and system", icon: "moon", run: () => cycleTheme() },
     { cmd: "settings", desc: "Settings", icon: "sliders", run: () => openPanel("settings") },
   ];
+  // Your own commands (Settings → Your commands): /name sends its instructions.
+  function quickCommands() {
+    return Object.entries((S && S.config.quick_commands) || {}).map(([cmd, prompt]) => ({ cmd, desc: prompt, icon: "bolt", run: () => send(prompt) }));
+  }
+  function expandQuick(text) {
+    const m = text.match(/^\/([a-z0-9][a-z0-9_-]*)(?:\s+([\s\S]*))?$/i);
+    const prompt = m && ((S && S.config.quick_commands) || {})[m[1].toLowerCase()];
+    return prompt ? (prompt + (m[2] ? "\n\n" + m[2].trim() : "")).trim() : text;
+  }
   let suggest = null; // { kind, items, active, el }
   let teamStatus = null; // helper key -> installed?
   async function loadTeam() {
@@ -1205,7 +1242,8 @@
     if (slash) {
       kind = "slash";
       const q = slash[1].toLowerCase();
-      list = SLASH.filter((c) => c.cmd.startsWith(q) || (q.length > 1 && c.desc.toLowerCase().includes(q)));
+      const all = [...quickCommands(), ...SLASH];
+      list = [...all.filter((c) => c.cmd.startsWith(q)), ...all.filter((c) => !c.cmd.startsWith(q) && q.length > 1 && c.desc.toLowerCase().includes(q))];
     } else if (at) {
       kind = "at";
       const q = at[2].toLowerCase();
@@ -1235,10 +1273,11 @@
       ? `<button class="menu-item${i === active ? " active" : ""}" type="button" data-i="${i}" role="option">${icon(it.icon)}<span class="mi-main"><code>/${esc(it.cmd)}</code><small>${esc(it.desc)}</small></span></button>`
       : `<button class="menu-item${i === active ? " active" : ""}" type="button" data-i="${i}" role="option"><span class="who who-${it.key}" style="width:24px;height:24px;border-radius:var(--r-sm);display:grid;place-items:center;color:#fff;background:var(--who);font:600 12px var(--font-display)">${esc(it.letter)}</span><span class="mi-main"><span>@${esc(it.key)} <small style="display:inline">· ${esc(it.name)} by ${esc(it.maker)}</small></span><small>${esc(it.note)}</small></span>${teamStatus ? `<span class="helper-tag${teamStatus[it.key] ? " ok" : ""}">${teamStatus[it.key] ? "Ready" : "Not set up"}</span>` : ""}</button>`).join("");
     const r = $("composerBox").getBoundingClientRect();
-    suggest.el.style.left = `${r.left + 8}px`;
-    suggest.el.style.width = `${Math.min(380, r.width - 16)}px`;
+    const z = zoom();
+    suggest.el.style.left = `${(r.left + 8) / z}px`;
+    suggest.el.style.width = `${Math.min(380, (r.width - 16) / z)}px`;
     suggest.el.style.top = "auto";
-    suggest.el.style.bottom = `${window.innerHeight - r.top + 6}px`;
+    suggest.el.style.bottom = `${(window.innerHeight - r.top + 6) / z}px`;
   }
   function suggestKey(e) {
     const n = suggest.items.length;
@@ -1515,17 +1554,21 @@
     (el.querySelector(".menu-item.current") || el.querySelector(".menu-item"))?.focus({ preventScroll: true });
     return el;
   }
+  // The window's text-size zoom (Settings → Appearance). Sizes measured on screen are divided
+  // by it before they're written back as CSS, or menus land in the wrong place.
+  const zoom = () => parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
   function position(el, anchor, opts) {
     const r = anchor.getBoundingClientRect();
-    const w = el.offsetWidth, h = el.offsetHeight;
+    const z = zoom();
+    const w = el.offsetWidth * z, h = el.offsetHeight * z;
     let left = opts.alignRight ? r.right - w : r.left;
     left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
     const box = anchor.closest("#composerBox");
     let top = r.bottom + 6;
     if (box) top = Math.max(8, box.getBoundingClientRect().top - h - 8);
     else if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
+    el.style.left = `${left / z}px`;
+    el.style.top = `${top / z}px`;
   }
   document.addEventListener("mousedown", (e) => {
     if (menu && !menu.el.contains(e.target) && !menu.anchor?.contains(e.target)) closeMenu();
@@ -1736,16 +1779,17 @@
   resizer.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    const startX = e.clientX, startW = $("side").getBoundingClientRect().width;
+    const z = zoom();
+    const startX = e.clientX, startW = $("side").getBoundingClientRect().width / z;
     resizer.setPointerCapture(e.pointerId);
     resizer.classList.add("dragging");
     document.documentElement.classList.add("resizing");
-    const move = (ev) => setSideW(startW + ev.clientX - startX);
+    const move = (ev) => setSideW(startW + (ev.clientX - startX) / z);
     const up = (ev) => {
       resizer.removeEventListener("pointermove", move);
       resizer.classList.remove("dragging");
       document.documentElement.classList.remove("resizing");
-      const w = startW + ev.clientX - startX;
+      const w = startW + (ev.clientX - startX) / z;
       if (Math.abs(ev.clientX - startX) < 3) { setSideW(startW); return; }  // a click, not a drag
       if (w < SIDE_MIN - 60) { setSideW(startW); toggleSidebar(); return; }  // dragged nearly shut: hide it
       setSideW(w, true);
@@ -1758,7 +1802,7 @@
   resizer.addEventListener("keydown", (e) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    setSideW($("side").getBoundingClientRect().width + (e.key === "ArrowRight" ? 16 : -16), true);
+    setSideW($("side").getBoundingClientRect().width / zoom() + (e.key === "ArrowRight" ? 16 : -16), true);
   });
   function resetSideW() {
     document.documentElement.style.removeProperty("--side-w");
@@ -2150,6 +2194,8 @@
   let panel = null, skillView = null, memEdit = null, memQuery = "";
   function openPanel(name) {
     panel = name;
+    schedEdit = null;
+    tokenFor = null;
     skillView = null;
     memEdit = null;
     memQuery = "";
@@ -2180,7 +2226,7 @@
     markRail();
     if (was) document.querySelector(`.rail [data-panel="${was}"]`)?.focus({ preventScroll: true });
   }
-  const PANEL_TABS = { team: ["team", "Team"], memory: ["bulb", "Memory"], skills: ["book", "Skills"], settings: ["sliders", "Settings"] };
+  const PANEL_TABS = { team: ["team", "Team"], memory: ["bulb", "Memory"], skills: ["book", "Skills"], scheduled: ["clock", "Scheduled"], connections: ["plug", "Connections"], settings: ["sliders", "Settings"] };
   document.querySelectorAll("[data-panel]").forEach((b) => b.addEventListener("click", () => (panel === b.dataset.panel ? closePanel() : openPanel(b.dataset.panel))));
   $("panelClose").addEventListener("click", closePanel);
   $("panelTabClose").addEventListener("click", (e) => { e.stopPropagation(); closePanel(); });
@@ -2245,6 +2291,158 @@
       <p class="fine">Needs ${esc(h.account)}. Ask for it in a message with <code>@${esc(h.key)}</code>.</p>
       <div class="actions">${actions}</div>
       <p class="fine test-result" aria-live="polite"></p></section>`;
+  }
+
+  // -- connections: Telegram and Discord --
+  let gwState = null, tokenFor = null;
+  const PLATFORMS = {
+    telegram: {
+      name: "Telegram", icon: "send", hint: "123456789:AAF…",
+      steps: [
+        'In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> and send <code>/newbot</code>.',
+        "Pick a name and a username for your bot. BotFather replies with a token: a long line like <code>123456789:AAF…</code>.",
+        "Paste the token here and click Connect.",
+        "Find your bot in Telegram and say hi. A code shows up here: click Allow.",
+      ],
+    },
+    discord: {
+      name: "Discord", icon: "discord", hint: "MTA4…",
+      steps: [
+        'Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">Discord Developer Portal</a> and click <b>New Application</b>.',
+        "Under <b>Bot</b>, click <b>Reset Token</b> and copy it. On the same page, switch on <b>Message Content Intent</b>.",
+        "Under <b>OAuth2</b>, in the URL Generator, tick <b>bot</b>, then <b>Send Messages</b> and <b>Read Message History</b>. Open the link it makes to add the bot to your server.",
+        "Paste the token here and click Connect.",
+        "Message the bot (directly, or @mention it in your server). A code shows up here: click Allow.",
+      ],
+    },
+  };
+  const spaced = (code) => `${code.slice(0, 3)} ${code.slice(3)}`;
+  function tokenForm(p) {
+    const info = PLATFORMS[p];
+    return `<form class="fs-row token-form" data-gw-token="${p}"><input class="field" name="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the bot token (${esc(info.hint)})" aria-label="${info.name} bot token"><button class="btn primary" type="submit">Connect</button></form>`;
+  }
+  function platformCard(p, g) {
+    const info = PLATFORMS[p];
+    const st = g.status[p] || { state: "off" };
+    const on = g.configured[p];
+    let pill = '<span class="pill">Not set up</span>';
+    if (on) {
+      pill = !g.active ? '<span class="pill">Saved</span>'
+        : st.state === "connected" ? '<span class="pill ok">Connected</span>'
+        : st.state === "error" ? '<span class="pill warn">Problem</span>'
+        : '<span class="pill exp">Connecting…</span>';
+    }
+    const people = g.allowed.filter((a) => a.platform === p);
+    const inner = on
+      ? `${st.bot ? `<p class="fine">Your bot: <strong>${esc(st.bot)}</strong></p>` : ""}
+         ${st.error ? `<p class="fine test-result bad">${esc(st.error)}</p>` : ""}
+         <div class="people"><span class="lbl">Who can talk to it</span>${people.length
+           ? people.map((a) => `<div class="req"><span class="req-who">${esc(a.name || a.user_id)}</span><button class="btn ghost small" type="button" data-gw-forget="${p}" data-user="${esc(a.user_id)}">Remove</button></div>`).join("")
+           : `<p class="fine">Nobody yet. Message your bot to get a code, then allow it here.</p>`}</div>
+         ${tokenFor === p ? tokenForm(p) : ""}
+         <div class="actions"><button class="btn" type="button" data-gw-reconnect="${p}">${icon("retry")}Reconnect</button><button class="btn ghost" type="button" data-gw-change="${p}">New token</button><button class="btn ghost danger" type="button" data-gw-remove="${p}">Disconnect</button></div>`
+      : `<ol class="howto">${info.steps.map((step) => `<li>${step}</li>`).join("")}</ol>${tokenForm(p)}`;
+    return `<section class="helper plat-${p}"><div class="helper-head"><span class="who plat">${icon(info.icon)}</span><span class="hn"><strong>${info.name}</strong></span>${pill}</div>${inner}</section>`;
+  }
+  async function connectionsBody(body) {
+    if (!gwState) body.innerHTML = '<p class="empty">Loading…</p>';
+    try { gwState = await api("/api/gateway"); } catch (e) { body.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    if (panel !== "connections") return;
+    const g = gwState;
+    const keep = document.activeElement && body.contains(document.activeElement) && document.activeElement.name === "token" ? document.activeElement.value : null;
+    const waiting = g.pending.length ? `<section class="setting waiting"><span class="lbl">Waiting for you</span>${g.pending.map((r) => `<div class="req"><span class="req-who">${icon(PLATFORMS[r.platform].icon)}<strong>${esc(r.name)}</strong> on ${PLATFORMS[r.platform].name}<small>code ${esc(spaced(r.code))}</small></span><button class="btn primary small" type="button" data-gw-allow="${esc(r.code)}">Allow</button><button class="btn ghost small" type="button" data-gw-deny="${esc(r.code)}">Ignore</button></div>`).join("")}<p class="fine">Allow only people you know. Check the code matches the one your bot sent them.</p></section>` : "";
+    body.innerHTML = `<p class="sub">Message ${esc(BRAND.name)} from your phone. Connect a Telegram or Discord bot, then talk to it like you do here. Only people you allow can use it, and it asks before running commands or changing files, with Allow and Deny buttons.</p>
+      ${g.active ? "" : `<p class="fine note-card">${icon("plug")}<span>Another copy of ${esc(BRAND.name)} is running these connections (<code>skein gateway</code>). Changes here apply there after you restart it.</span></p>`}
+      ${waiting}
+      ${Object.keys(PLATFORMS).map((p) => platformCard(p, g)).join("")}
+      <p class="fine">${esc(BRAND.name)} answers while this app (or <code>skein gateway</code>) is running on this computer. Chats from your phone show up in the chat list too. In a chat, send <code>/help</code> to see its commands.</p>`;
+    if (keep !== null) { const f = body.querySelector("[data-gw-token] input"); if (f) { f.value = keep; f.focus(); } }
+  }
+  async function gatewayAction(action, data, done) {
+    try {
+      gwState = await api(`/api/gateway/${action}`, data);
+      if (done) toast(done);
+      tokenFor = null;
+      renderPanel();
+    } catch (err) { toast(err.message, 6000); }
+  }
+
+  // -- scheduled tasks --
+  let schedState = null, schedEdit = null, whenTimer = 0;
+  function fmtWhen(iso) {
+    if (!iso) return "";
+    const d = new Date(iso), now = new Date();
+    const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
+    const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
+    if (d.toDateString() === now.toDateString()) return `today at ${time}`;
+    if (d.toDateString() === tomorrow.toDateString()) return `tomorrow at ${time}`;
+    if (d.toDateString() === yesterday.toDateString()) return `yesterday at ${time}`;
+    return `${d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} at ${time}`;
+  }
+  function jobCard(j) {
+    const next = j.running ? "Running now…" : j.enabled && j.next_run ? `Next: ${fmtWhen(j.next_run)}` : "Paused";
+    const last = j.last_run ? ` · Last ran ${fmtWhen(j.last_run)}${j.last_status && j.last_status !== "Done" ? `: ${esc(j.last_status)}` : ""}` : (j.last_status ? ` · ${esc(j.last_status)}` : "");
+    return `<section class="helper job${j.enabled ? "" : " paused"}">
+      <div class="helper-head"><span class="who plat">${icon("clock")}</span><span class="hn"><strong>${esc(j.name)}</strong><span class="maker">${esc(j.describe)} · to ${esc(j.deliver_label)}</span></span>
+        <label class="switch" title="${j.enabled ? "On" : "Paused"}"><input type="checkbox" data-sched-toggle="${esc(j.id)}" ${j.enabled ? "checked" : ""}><span class="track"></span><span class="sr">Run ${esc(j.name)}</span></label></div>
+      <p class="fine job-prompt">${esc(j.prompt)}</p>
+      <p class="fine">${next}${last}</p>
+      <div class="actions"><button class="btn small" type="button" data-sched-run="${esc(j.id)}"${j.running ? " disabled" : ""}>${icon("bolt")}Run now</button>${j.last_session ? `<button class="btn small" type="button" data-sched-open="${esc(j.last_session)}">${icon("chat")}Last result</button>` : ""}<button class="btn small ghost" type="button" data-sched-edit="${esc(j.id)}">${icon("edit")}Edit</button><button class="btn small ghost danger" type="button" data-sched-delete="${esc(j.id)}">${icon("trash")}Delete</button></div></section>`;
+  }
+  function scheduleForm() {
+    const e = schedEdit;
+    const targets = [...schedState.targets];
+    const platform = (e.deliver || "app").split(":")[0];
+    if (!targets.some((t) => t.value === platform)) targets.push({ value: platform, label: platform === "app" ? "The app" : platform[0].toUpperCase() + platform.slice(1) });
+    return `<button class="back" type="button" data-sched-back>${icon("back")} All scheduled tasks</button>
+      <h3>${e.id ? "Edit scheduled task" : "New scheduled task"}</h3>
+      <form class="form-grid" id="schedForm">
+        <label class="lbl">Name<input class="field" name="name" value="${esc(e.name || "")}" placeholder="e.g. Morning news" maxlength="80" autocomplete="off"></label>
+        <label class="lbl">What should ${esc(BRAND.name)} do?<textarea class="field" name="prompt" rows="4" placeholder="e.g. Search the web for today's top tech news and give me 5 headlines, one line each." required>${esc(e.prompt || "")}</textarea><span class="fine">Write it as a full instruction: each run starts a fresh chat.</span></label>
+        <label class="lbl">When<input class="field" name="when" value="${esc(e.when || "")}" placeholder="every weekday at 8am" required autocomplete="off" spellcheck="false"><span class="fine" id="whenCheck" aria-live="polite">Like "every day at 8am", "weekdays at 9:00", "every 2 hours", "mondays at 6pm" or "tomorrow at 9am".</span></label>
+        <label class="lbl">Send the result to<select class="field" name="deliver">${targets.map((t) => `<option value="${esc(t.value)}"${platform === t.value ? " selected" : ""}>${esc(t.label)}</option>`).join("")}</select>${targets.length < 2 ? '<span class="fine">Connect Telegram or Discord (in Connections) and message your bot once to get results on your phone.</span>' : ""}</label>
+        <p class="fine test-result bad" id="schedError"></p>
+        <div class="actions"><button class="btn primary" type="submit">${e.id ? "Save" : "Schedule it"}</button><button class="btn ghost" type="button" data-sched-back>Cancel</button></div>
+      </form>`;
+  }
+  function checkWhen(value) {
+    clearTimeout(whenTimer);
+    const out = $("whenCheck");
+    if (!out) return;
+    if (!value.trim()) { out.className = "fine"; return; }
+    whenTimer = setTimeout(async () => {
+      try {
+        const r = await api("/api/schedule/check", { when: value });
+        if (!$("whenCheck")) return;
+        out.className = "fine test-result good";
+        out.textContent = `${r.describe[0].toUpperCase()}${r.describe.slice(1)}. ${r.next_run ? `First run ${fmtWhen(r.next_run)}.` : ""}`;
+      } catch (err) {
+        if (!$("whenCheck")) return;
+        out.className = "fine test-result bad";
+        out.textContent = err.message;
+      }
+    }, 280);
+  }
+  async function scheduledBody(body) {
+    if (!schedState) body.innerHTML = '<p class="empty">Loading…</p>';
+    try { schedState = await api("/api/schedules"); } catch (e) { body.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    if (panel !== "scheduled") return;
+    if (schedEdit) {
+      if (body.querySelector("#schedForm")) return;  // don't wipe what's being typed
+      body.innerHTML = scheduleForm();
+      const form = $("schedForm");
+      form.elements.when.addEventListener("input", (e) => checkWhen(e.target.value));
+      if (form.elements.when.value) checkWhen(form.elements.when.value);
+      (schedEdit.id ? form.elements.prompt : form.elements.name).focus();
+      return;
+    }
+    const jobs = schedState.jobs;
+    body.innerHTML = `<p class="sub">Things ${esc(BRAND.name)} does on its own, at the times you set. You can also just ask in a chat, like <em>"every weekday at 8am, send me the weather"</em>.</p>
+      ${schedState.active ? "" : `<p class="fine note-card">${icon("clock")}<span>Another copy of ${esc(BRAND.name)} (<code>skein gateway</code>) runs these tasks.</span></p>`}
+      <div class="actions"><button class="btn primary" type="button" data-sched-new>${icon("plus")}New scheduled task</button></div>
+      ${jobs.length ? jobs.map(jobCard).join("") : '<p class="empty">Nothing scheduled yet.</p>'}
+      <p class="fine">Tasks run while this app (or <code>skein gateway</code>) is open. Nobody can approve anything during a run, so steps that need your OK are skipped and listed in the result, unless you let ${esc(BRAND.name)} act without asking.</p>`;
   }
 
   // -- skills --
@@ -2318,6 +2516,23 @@
   // -- settings --
   // Settings apply the moment they change, like the switches in the status bar. Nothing
   // waits on a Save button, so closing the panel never leaves a half-made change behind.
+  const ACCENTS = [["jade", "Jade", "#9fc7b8"], ["blue", "Blue", "#9cc3e8"], ["violet", "Violet", "#c3b1ee"], ["amber", "Amber", "#e9c27d"], ["rose", "Rose", "#eba9b8"], ["slate", "Slate", "#b7c0c9"]];
+  const PERSONALITY = {
+    default: ["Default", "Clear, helpful and to the point."],
+    concise: ["Concise", "As few words as will do. No pleasantries."],
+    friendly: ["Friendly", "Warm and encouraging, in plain words."],
+    teacher: ["Teacher", "Explains what it's doing and why, so you learn."],
+    technical: ["Technical", "Precise and detailed, for experts."],
+    creative: ["Creative", "Imaginative, with bold ideas and alternatives."],
+    playful: ["Playful", "Cheerful, with jokes and the odd emoji."],
+  };
+  const TOOL_NOTES = { shell: "Commands in the terminal", files: "Open, write and edit files", web: "Needs Claude", team: "Claude Code, Codex and others", recall: "Look back at earlier conversations" };
+  function setLook(key, value) {
+    store.set(`skein-${key}`, value);
+    document.documentElement.dataset[key] = value;
+    if (value === "jade" || value === "normal") delete document.documentElement.dataset[key];
+    if (panel === "settings") renderPanel();
+  }
   function settingsBody() {
     const c = S.config;
     const isOllama = c.provider === "ollama";
@@ -2326,8 +2541,13 @@
     const models = modelsCache ? (isOllama ? modelsCache.ollama.models.map((m) => m.name) : modelsCache.claude.map((m) => m.name)) : (isOllama ? ["qwen3:8b", "qwen3:4b", "qwen3:14b"] : ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
     const seg = (name, value, opts) => opts.map(([v, title, sub, ic]) => `<button type="button" data-${name}="${v}" aria-pressed="${value === v}"><strong>${ic ? icon(ic) : ""}${esc(title)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</button>`).join("");
     const sw = (id, on, label, sub, disabled) => `<div class="row-switch${disabled ? " off" : ""}"><span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ""}</span><label class="switch"><input type="checkbox" id="${id}" ${on ? "checked" : ""}${disabled ? " disabled" : ""}><span class="track"></span><span class="sr">${esc(label)}</span></label></div>`;
+    const accent = store.get("skein-accent", "jade"), size = store.get("skein-size", "normal");
+    const quick = Object.entries(c.quick_commands || {});
+    const off = new Set(c.disabled_tools || []);
     return `<section class="setting"><span class="lbl">Appearance</span>
-        <div class="seg compact" style="--n:3" role="group" aria-label="Theme">${seg("theme", theme, [["light", "Light", "", "sun"], ["dark", "Dark", "", "moon"], ["system", "System", "", "monitor"]])}</div></section>
+        <div class="seg compact" style="--n:3" role="group" aria-label="Theme">${seg("theme", theme, [["light", "Light", "", "sun"], ["dark", "Dark", "", "moon"], ["system", "System", "", "monitor"]])}</div>
+        <div class="swatches" role="group" aria-label="Accent colour">${ACCENTS.map(([k, label, col]) => `<button type="button" class="swatch" data-accent="${k}" aria-pressed="${accent === k}" title="${label}" style="--sw:${col}"><span class="sr">${label}</span></button>`).join("")}<span class="fine">Accent colour</span></div>
+        <div class="seg compact" style="--n:4" role="group" aria-label="Text size">${seg("size", size, [["small", "Small"], ["normal", "Normal"], ["large", "Large"], ["larger", "Larger"]])}</div></section>
       <section class="setting"><span class="lbl">Brain</span>
         <div class="seg" role="group" aria-label="Model source">${seg("provider", c.provider, [["ollama", "On this PC", "Free, private, via Ollama"], ["anthropic", "Claude", "Smartest, needs an API key"]])}</div></section>
       <section class="setting"><label class="lbl" for="modelField">Model</label>
@@ -2343,6 +2563,20 @@
         ${sw("setWeb", c.web_tools && !isOllama, "Search and read the web", isOllama ? "Needs Claude. Local models can't search the web here." : "", isOllama)}
         ${sw("setNotify", notifyOn, "Notify me when a long reply finishes", "While this window is in the background")}
       </section>
+      <section class="setting"><label class="lbl" for="personalityField">Personality</label>
+        <select class="field" id="personalityField">${(S.personalities || ["default"]).map((n) => `<option value="${esc(n)}"${c.personality === n ? " selected" : ""}>${esc(PERSONALITY[n] ? PERSONALITY[n][0] : n)}</option>`).join("")}</select>
+        <p class="fine">${esc((PERSONALITY[c.personality] || ["", ""])[1])} Applies from your next new chat.</p></section>
+      <section class="setting"><label class="lbl" for="soulBox">Your instructions</label>
+        <textarea class="field" id="soulBox" rows="4" maxlength="${S.soul_limit || 4000}" placeholder="Anything ${esc(BRAND.name)} should always know or do. For example: Call me Sam. I live in Leeds and use a Mac. Answer in British English.">${esc(c.soul || "")}</textarea>
+        <div class="actions"><button class="btn small" type="button" data-soul-save>Save instructions</button><span class="fine" id="soulCount">${(c.soul || "").length} / ${S.soul_limit || 4000}</span></div>
+        <p class="fine">Kept in <code>~/.skein/SOUL.md</code>. Applies from your next new chat.</p></section>
+      <section class="setting"><span class="lbl">What it can do</span>
+        ${Object.entries(S.tool_groups || {}).filter(([g]) => g !== "web").map(([g, label]) => sw(`tool-${g}`, !off.has(g), label, TOOL_NOTES[g] || "")).join("")}
+        <p class="fine">Switch off anything you don't want ${esc(BRAND.name)} to use. Applies from your next new chat.</p></section>
+      <section class="setting"><span class="lbl">Your commands</span>
+        <p class="fine">Shortcuts for things you ask often. Type <code>/name</code> here, or in Telegram and Discord.</p>
+        ${quick.length ? `<div class="quick-list">${quick.map(([n, pr]) => `<div class="req"><span class="req-who"><code>/${esc(n)}</code><small>${esc(pr)}</small></span><button class="btn ghost small" type="button" data-quick-remove="${esc(n)}">Remove</button></div>`).join("")}</div>` : ""}
+        <form class="quick-add" data-quick-add><input class="field" name="name" placeholder="name, e.g. standup" maxlength="24" spellcheck="false" autocomplete="off" aria-label="Command name"><input class="field" name="prompt" placeholder="What it asks, e.g. Summarise what I worked on yesterday" maxlength="2000" aria-label="What the command asks"><button class="btn" type="submit">${icon("plus")}Add</button></form></section>
       <section class="setting"><span class="lbl">Working folder</span>
         <div class="fs-row" style="margin:0"><code class="field" style="font-family:var(--font-mono);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(S.cwd_display)}</code><button class="btn" type="button" data-change-folder>Change…</button></div>
         <p class="fine">Each chat keeps its own folder. A new chat starts in the last one you picked.</p></section>
@@ -2388,6 +2622,12 @@
         + t.helpers.map((h) => helperCard(h, t.can_open_windows)).join("")
         + `<p class="fine">${ready ? `${ready} of ${t.helpers.length} ready.` : "None installed yet."} ${esc(BRAND.name)} asks you before a helper changes any files. New helpers join from your next new chat.</p>`
         + `<div class="actions"><button class="btn ghost" type="button" data-team-refresh>${icon("retry")}Check again</button></div>`;
+    } else if (panel === "connections") {
+      $("panelTitle").textContent = "Connections";
+      await connectionsBody(body);
+    } else if (panel === "scheduled") {
+      $("panelTitle").textContent = "Scheduled";
+      await scheduledBody(body);
     } else if (panel === "settings") {
       $("panelTitle").textContent = "Settings";
       body.innerHTML = settingsBody();
@@ -2396,6 +2636,7 @@
   }
 
   $("panelBody").addEventListener("input", (e) => {
+    if (e.target.id === "soulBox") { $("soulCount").textContent = `${e.target.value.length} / ${S.soul_limit || 4000}`; return; }
     if (e.target.id === "memSearch") {
       memQuery = e.target.value;
       $("memSections").innerHTML = memoryBody();
@@ -2404,7 +2645,20 @@
   // Text settings apply when you leave the field or press Enter; switches at once.
   $("panelBody").addEventListener("change", async (e) => {
     const t = e.target;
+    if (t.dataset.schedToggle) {
+      try { schedState = await api("/api/schedule/toggle", { id: t.dataset.schedToggle, enabled: t.checked }); renderPanel(); }
+      catch (err) { toast(err.message, 6000); t.checked = !t.checked; }
+      return;
+    }
     if (panel !== "settings") return;
+    if (t.id === "personalityField") { applySetting({ personality: t.value }, `Personality: ${PERSONALITY[t.value] ? PERSONALITY[t.value][0] : t.value}. It applies from your next new chat.`); return; }
+    if (t.id && t.id.startsWith("tool-")) {
+      const g = t.id.slice(5);
+      const off = new Set(S.config.disabled_tools || []);
+      if (t.checked) off.delete(g); else off.add(g);
+      applySetting({ disabled_tools: [...off] }, `${S.tool_groups[g]}: ${t.checked ? "on" : "off"}. It applies from your next new chat.`);
+      return;
+    }
     if (t.dataset.setting) {
       const key = t.dataset.setting;
       const value = key === "ollama_num_ctx" ? parseInt(t.value, 10) : t.value.trim();
@@ -2503,8 +2757,56 @@
       test.disabled = false;
       return;
     }
-    const th = t.closest("[data-theme]");
+    const th = t.closest("button[data-theme]");
     if (th) { setTheme(th.dataset.theme); return; }
+    const ac = t.closest("button[data-accent]");
+    if (ac) { setLook("accent", ac.dataset.accent); return; }
+    const sz = t.closest("button[data-size]");
+    if (sz) { setLook("size", sz.dataset.size); return; }
+    if (t.closest("[data-soul-save]")) { applySetting({ soul: $("soulBox").value }, $("soulBox").value.trim() ? "Saved. Your instructions apply from your next new chat." : "Instructions cleared."); return; }
+    const qr = t.closest("[data-quick-remove]");
+    if (qr) {
+      const q = { ...(S.config.quick_commands || {}) };
+      delete q[qr.dataset.quickRemove];
+      applySetting({ quick_commands: q }, `Removed /${qr.dataset.quickRemove}.`);
+      return;
+    }
+    // connections
+    const gw = (name) => t.closest(`[data-gw-${name}]`);
+    if (gw("allow")) { gatewayAction("allow", { code: gw("allow").dataset.gwAllow }, "Allowed. They can talk to you now."); return; }
+    if (gw("deny")) { gatewayAction("deny", { code: gw("deny").dataset.gwDeny }); return; }
+    if (gw("forget")) {
+      const b = gw("forget");
+      if (!(await confirmModal("Remove this person?", `They won't be able to talk to ${BRAND.name} any more, unless you allow them again.`, "Remove", true))) return;
+      gatewayAction("forget", { platform: b.dataset.gwForget, user_id: b.dataset.user }, "Removed.");
+      return;
+    }
+    if (gw("reconnect")) { gatewayAction("reconnect", { platform: gw("reconnect").dataset.gwReconnect }, "Reconnecting…"); return; }
+    if (gw("change")) { tokenFor = gw("change").dataset.gwChange; renderPanel(); return; }
+    if (gw("remove")) {
+      const p = gw("remove").dataset.gwRemove;
+      if (!(await confirmModal(`Disconnect ${PLATFORMS[p].name}?`, `${BRAND.name} stops answering there and forgets the token and who was allowed. Your chats stay.`, "Disconnect", true))) return;
+      gatewayAction("remove", { platform: p }, `Disconnected ${PLATFORMS[p].name}.`);
+      return;
+    }
+    // scheduled tasks
+    const sc = (name) => t.closest(`[data-sched-${name}]`);
+    if (sc("new")) { schedEdit = { deliver: "app" }; renderPanel(); return; }
+    if (sc("back")) { schedEdit = null; renderPanel(); return; }
+    if (sc("edit")) { schedEdit = { ...(schedState.jobs.find((j) => j.id === sc("edit").dataset.schedEdit) || {}) }; renderPanel(); return; }
+    if (sc("run")) {
+      try { schedState = await api("/api/schedule/run", { id: sc("run").dataset.schedRun }); toast("Running it now. You'll get the result when it's done."); renderPanel(); }
+      catch (err) { toast(err.message); }
+      return;
+    }
+    if (sc("open")) { openSession(sc("open").dataset.schedOpen); return; }
+    if (sc("delete")) {
+      const j = schedState.jobs.find((x) => x.id === sc("delete").dataset.schedDelete);
+      if (!(await confirmModal("Delete this scheduled task?", `"${j ? j.name : "It"}" won't run again. Results it already sent stay in your chats.`, "Delete", true))) return;
+      try { schedState = await api("/api/schedule/delete", { id: j.id }); renderPanel(); toast("Deleted."); }
+      catch (err) { toast(err.message); }
+      return;
+    }
     const prov = t.closest("[data-provider]");
     if (prov) {
       if (prov.dataset.provider !== S.config.provider) applySetting({ provider: prov.dataset.provider });
@@ -2519,6 +2821,36 @@
     if (t.closest("[data-change-folder]")) { openFolderPicker(); return; }
   });
   $("panelBody").addEventListener("submit", async (e) => {
+    const tokenFormEl = e.target.closest("[data-gw-token]");
+    if (tokenFormEl) {
+      e.preventDefault();
+      const token = tokenFormEl.elements.token.value.trim();
+      if (!token) { tokenFormEl.elements.token.focus(); return; }
+      gatewayAction("token", { platform: tokenFormEl.dataset.gwToken, token }, "Saved. Connecting…");
+      return;
+    }
+    if (e.target.id === "schedForm") {
+      e.preventDefault();
+      const f = e.target.elements;
+      let deliver = f.deliver.value;
+      if (schedEdit.deliver && schedEdit.deliver.split(":")[0] === deliver) deliver = schedEdit.deliver;  // keep the chat it was set up in
+      try {
+        schedState = await api("/api/schedule/save", { id: schedEdit.id || "", name: f.name.value, prompt: f.prompt.value, when: f.when.value, deliver });
+        const was = schedEdit.id;
+        schedEdit = null;
+        renderPanel();
+        toast(was ? "Saved." : "Scheduled.");
+      } catch (err) { $("schedError").textContent = err.message; }
+      return;
+    }
+    const qa = e.target.closest("[data-quick-add]");
+    if (qa) {
+      e.preventDefault();
+      const name = qa.elements.name.value.trim().replace(/^\//, "").toLowerCase(), prompt = qa.elements.prompt.value.trim();
+      if (!name || !prompt) { (name ? qa.elements.prompt : qa.elements.name).focus(); return; }
+      applySetting({ quick_commands: { ...(S.config.quick_commands || {}), [name]: prompt } }, `Added /${name}.`);
+      return;
+    }
     const form = e.target.closest("[data-remember]");
     if (!form) return;
     e.preventDefault();

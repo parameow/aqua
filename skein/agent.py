@@ -66,12 +66,15 @@ class Agent:
         config.ensure_dirs()
         self.memory = MemoryStore(config)
         self.skills = SkillStore(config)
-        self.registry = build_registry(self.memory, self.skills)
+        self.registry = build_registry(self.memory, self.skills, config.disabled_tools)
         if not self.session.system:
-            web = config.web_tools and config.provider != "ollama"
+            web = self.web_enabled
             self.session.system = build_system_prompt(
-                self.memory, self.skills, self.cwd, web=web, team_section=team.prompt_section(config),
+                self.memory, self.skills, self.cwd, web=web,
+                team_section=team.prompt_section(config) if config.tool_enabled("team") else "",
                 surface=getattr(ui, "surface", "terminal"),
+                personality=config.personality, soul=config.soul(),
+                recall=config.tool_enabled("recall"), schedule=config.tool_enabled("schedule"),
             )
         self.checkpoints = Checkpoints(config.home, self.session.id)
         # The tool call running now (its file changes are saved under this id).
@@ -85,10 +88,17 @@ class Agent:
             cancelled=getattr(ui, "cancelled", lambda: False),
             progress=getattr(ui, "tool_progress", lambda _text: None),
             checkpoint=lambda path: self.checkpoints.before(self.current_tool_id, path),
+            origin=getattr(ui, "origin", "app" if getattr(ui, "surface", "") == "app" else "terminal"),
+            session_id=self.session.id,
         )
         self.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
         # How much of the context window the last request filled, in tokens.
         self.context_tokens = 0
+
+    @property
+    def web_enabled(self) -> bool:
+        cfg = self.config
+        return cfg.web_tools and cfg.tool_enabled("web") and cfg.provider != "ollama"
 
     # -- approvals ------------------------------------------------------------
 
@@ -114,7 +124,7 @@ class Agent:
                 {"type": "text", "text": self.session.system, "cache_control": {"type": "ephemeral"}}
             ],
             "cache_control": {"type": "ephemeral"},
-            "tools": self.registry.definitions() + server_tools(cfg.web_tools),
+            "tools": self.registry.definitions() + server_tools(self.web_enabled),
             "thinking": thinking,
             "output_config": {"effort": cfg.effort},
             "messages": self.session.messages,

@@ -792,3 +792,60 @@ details.adv[open] > summary { margin-bottom: 12px; }
 
 /* Helper colours (last, so they win over the generic card rules) */
 .who-claude { --who: #d97757; } .who-chatgpt { --who: #10a37f; } .who-antigravity { --who: #6b5cff; } .who-gemini { --who: #3b82f6; }
+
+/* ---- Connections, Scheduled, and the newer settings ---- */
+.who.plat { background: var(--fill-2); color: var(--brand-text); box-shadow: inset 0 0 0 1px var(--line); }
+.who.plat svg { width: 16px; height: 16px; }
+.howto { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 13px; line-height: 1.5; color: var(--ink); }
+.howto a, .panel-body p.sub a { color: var(--brand-text); }
+.howto code { font-family: var(--font-mono); font-size: 12px; }
+.token-form { margin: 2px 0 0; }
+.req { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.req:first-of-type { border-top: 0; }
+.req-who { margin-right: auto; display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.req-who svg { width: 15px; height: 15px; color: var(--muted); flex: none; }
+.req-who small { color: var(--muted); font-size: 13px; }
+.req-who code { font-family: var(--font-mono); }
+.quick-list .req-who { display: grid; gap: 0; }
+.quick-list .req-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people { display: grid; gap: 2px; }
+.people .lbl { font-weight: 500; font-size: 13px; margin-bottom: 2px; }
+.waiting { border: 1px solid color-mix(in oklab, var(--accent) 45%, var(--line)); background: var(--accent-soft); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 4px; }
+.waiting .req { border-color: color-mix(in oklab, var(--accent) 25%, var(--line)); }
+.note-card { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius); background: var(--fill); }
+.note-card svg { width: 16px; height: 16px; flex: none; margin-top: 1px; }
+.job.paused { opacity: .7; }
+.job .switch { margin-left: auto; }
+.job-prompt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink); }
+.quick-add { display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr) auto; gap: 8px; }
+.quick-add .field { font-size: 13px; }
+.swatches { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.swatch { width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--sw); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); padding: 0; }
+.swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--ink); }
+.swatches .fine { margin-left: 4px; }
+.session-btn .src { display: inline-grid; flex: none; color: var(--deep-muted); }
+.session-btn .src svg { width: 13px; height: 13px; }
+@media (max-width: 560px) { .quick-add { grid-template-columns: 1fr; } }
+
+/* Accent colours. --brand is the live touch; --brand-text is that colour dark enough to read. */
+:root[data-accent="blue"] { --brand: #9cc3e8; --brand-text: #2c5f8f; }
+:root[data-accent="violet"] { --brand: #c3b1ee; --brand-text: #5e4a9e; }
+:root[data-accent="amber"] { --brand: #e9c27d; --brand-text: #8a5d12; }
+:root[data-accent="rose"] { --brand: #eba9b8; --brand-text: #9b3d55; }
+:root[data-accent="slate"] { --brand: #b7c0c9; --brand-text: #46525e; }
+:root[data-accent="blue"][data-theme="dark"] { --brand-text: #9cc3e8; }
+:root[data-accent="violet"][data-theme="dark"] { --brand-text: #c3b1ee; }
+:root[data-accent="amber"][data-theme="dark"] { --brand-text: #e9c27d; }
+:root[data-accent="rose"][data-theme="dark"] { --brand-text: #eba9b8; }
+:root[data-accent="slate"][data-theme="dark"] { --brand-text: #b7c0c9; }
+@media (prefers-color-scheme: dark) {
+  :root[data-accent="blue"]:not([data-theme="light"]) { --brand-text: #9cc3e8; }
+  :root[data-accent="violet"]:not([data-theme="light"]) { --brand-text: #c3b1ee; }
+  :root[data-accent="amber"]:not([data-theme="light"]) { --brand-text: #e9c27d; }
+  :root[data-accent="rose"]:not([data-theme="light"]) { --brand-text: #eba9b8; }
+  :root[data-accent="slate"]:not([data-theme="light"]) { --brand-text: #b7c0c9; }
+}
+/* Text size: the whole window scales, so spacing stays in proportion. */
+:root[data-size="small"] { zoom: .92; }
+:root[data-size="large"] { zoom: 1.1; }
+:root[data-size="larger"] { zoom: 1.22; }

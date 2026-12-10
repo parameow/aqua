@@ -117,9 +117,14 @@ green-black (dark, the default) or the same colours flipped (light); switch with
 - **Drag the edge of the chat list** to make it wider or narrower; double-click the edge to reset.
 - **Memory** is searchable and every entry can be edited. **Skills** can be written and edited by
   hand, with a live preview. **Team** shows who's ready and how to set up the rest.
-- **Settings:** light, dark or system theme, Ollama or Claude, effort, web tools, the Ollama address
-  and context size, and an optional notification when a long reply finishes in the background.
-  Changes apply straight away; there's no Save button.
+- **Settings:** light, dark or system theme, an accent colour, text size, Ollama or Claude, effort,
+  web tools, the Ollama address and context size, and an optional notification when a long reply
+  finishes in the background. Changes apply straight away; there's no Save button. See
+  [Make it your own](#make-it-your-own) for personality, your own instructions and more.
+- **Scheduled** (the clock in the rail) lists jobs Skein runs on its own, and **Connections** (the
+  plug) is where you link Telegram or Discord. See [Message it from your phone](#message-it-from-your-phone-telegram-and-discord).
+- **Chats started elsewhere** are marked in the chat list: a Telegram or Discord icon for chats from
+  your phone, a clock for scheduled runs. Open them like any other chat.
 - Works on narrow windows and phones (the rail and chats slide in from the left), hides the chat list
   with `Ctrl+B`, and reconnects by itself if Skein restarts.
 
@@ -141,6 +146,23 @@ green-black (dark, the default) or the same colours flipped (light); switch with
 
 ### Make it your own
 
+In **Settings**:
+
+- **Personality:** how Skein talks. *Default*, *Concise*, *Friendly*, *Teacher*, *Technical*,
+  *Creative* or *Playful*.
+- **Your instructions for Skein:** anything it should always keep in mind ("Call me Sam", "Answer in
+  Spanish", "I use a Mac"). Saved in `~/.skein/SOUL.md`, which you can also edit by hand (up to 4,000
+  characters). New chats pick it up.
+- **What Skein can use:** switch off whole groups of tools: running commands, files, memory, skills,
+  the team, scheduled tasks or searching past chats.
+- **Your commands:** shortcuts of your own. Add `/standup` → *"Summarise what I worked on yesterday
+  from my git commits"* and typing `/standup` sends the whole thing. They also work from Telegram and
+  Discord.
+- **Accent colour** (jade, blue, violet, amber, rose or slate) and **text size** (small to larger).
+  These are kept per browser.
+
+#### The name, colours and logo
+
 Everything with the name, colours and logo can be replaced without touching the code. Put any of
 these files in `~/.skein/brand/` (on Windows, `%USERPROFILE%\.skein\brand\`) and reload the page:
 
@@ -155,6 +177,68 @@ Start by copying the matching file from `skein/web/static/` and editing it.
 
 The app only accepts connections from your own computer and needs a secret token (kept in
 `~/.skein/ui-token`) that the shortcut passes along, so other websites you visit can't talk to it.
+
+## Message it from your phone (Telegram and Discord)
+
+Skein can answer you in Telegram or Discord while your computer is on. It's the same Skein, with
+the same memory and skills; each phone chat also shows up in the app's chat list. Messages go
+straight from your computer to Telegram or Discord; nothing else sits in between.
+
+**Telegram**
+
+1. In Telegram, open a chat with **@BotFather**, send `/newbot` and pick a name. It gives you a token
+   like `123456789:AA...`.
+2. In Skein, open **Connections** (the plug in the rail), paste the token under Telegram and press
+   **Connect**.
+3. Send your bot a message. The first time, it answers with a 6-digit code: press **Allow** next to
+   that code in Connections. That's it.
+
+**Discord**
+
+1. Go to the [Discord Developer Portal](https://discord.com/developers/applications), make a **New
+   Application**, then open **Bot**: press **Reset Token** and copy it, and switch on **Message
+   Content Intent**.
+2. Under **OAuth2 → URL Generator**, tick `bot`, then *Send Messages*, *Read Message History* and
+   *View Channels*. Open the link it makes to add the bot to your server.
+3. Paste the token in **Connections** under Discord, then message the bot (a direct message, or
+   mention it in a channel) and **Allow** the code, as with Telegram.
+
+Only people you allow can use it; anyone else just gets a code that does nothing until you approve
+it. When Skein wants to run a command or change a file, it asks you in the chat with **Allow** and
+**Don't allow** buttons (or answer *yes* or *no*).
+
+In the chat: `/new` starts a fresh conversation, `/stop` stops the reply, `/status` shows what
+Skein is doing, `/model` and `/personality` show or change those, and `/help` lists the rest,
+including your own commands.
+
+The bots run while the Skein app is open. To run them without the app (for example on a computer
+that stays on), use the terminal instead:
+
+```bash
+skein gateway                       # run Telegram, Discord and scheduled tasks
+skein gateway telegram 123456:AA... # save a Telegram token
+skein gateway discord MTIz...       # save a Discord token
+skein gateway allow 123456          # allow someone who sent you a code
+skein gateway status                # what's connected and who's allowed
+skein gateway remove telegram       # disconnect
+```
+
+Tokens are kept in `~/.skein/gateway.json`, readable only by you, and never shown in the app again.
+
+## Scheduled tasks
+
+Ask in plain words: *"Every weekday at 8am, give me the weather and today's headlines"* or *"In 2
+hours remind me to stretch"*. Or open **Scheduled** (the clock in the rail) and press **New task**.
+
+Times are written the way you'd say them: `every day at 9am`, `weekdays at 8:30`, `every monday at
+noon`, `every 2 hours`, `in 30 minutes`, `tomorrow at 7pm`. The form checks it as you type and shows
+when it will first run.
+
+Results arrive in the app (as a chat marked with a clock), or in Telegram or Discord if you pick that.
+A task asked for from your phone reports back to the same chat. Nobody is watching while a task runs,
+so anything that would need your OK (a command that changes something, a file write) is skipped and
+listed in the result instead. If your computer was asleep, a task that was due in the last 6 hours
+runs when it wakes; older ones are noted as missed. You can pause, edit, run now or delete each task.
 
 ## The team: Skein leads other AI agents
 
@@ -221,6 +305,8 @@ prompt to stop asking for the rest of the session.
 | `web_search`, `web_fetch` | Search the web and read pages (run by Anthropic) |
 | `memory` | Save, update and delete long-term memories |
 | `skill_view`, `skill_manage` | Load, create, update and delete skills |
+| `schedule` | Create, change, pause and delete scheduled tasks |
+| `recall` | Search your past chats ("what did we decide about the budget last week?") |
 | `delegate` | Hand a job to Claude, ChatGPT, Antigravity or Gemini (see [The team](#the-team-skein-leads-other-ai-agents)) |
 
 ## How it learns
@@ -276,6 +362,9 @@ Optional settings go in `~/.skein/config.json` (move the whole folder with `SKEI
   "approvals": "ask",
   "show_thinking": false,
   "web_tools": true,
+  "personality": "concise",
+  "disabled_tools": ["team"],
+  "quick_commands": {"standup": "Summarise what I worked on yesterday from my git commits"},
   "shell_timeout": 120,
   "team_timeout": 1800,
   "team": {
@@ -286,7 +375,11 @@ Optional settings go in `~/.skein/config.json` (move the whole folder with `SKEI
 ```
 
 `team` sets per-helper options: `args` are extra flags passed to that helper's tool (for example
-to pick its model), and `command` points at the tool if it isn't on your PATH.
+to pick its model), and `command` points at the tool if it isn't on your PATH. `disabled_tools`
+takes the groups `shell`, `files`, `web`, `memory`, `skills`, `team`, `schedule` and `recall`.
+
+Other files in `~/.skein/`: `SOUL.md` (your instructions for Skein), `gateway.json` (bot tokens and
+who's allowed) and `schedules.json` (scheduled tasks).
 
 `SKEIN_PROVIDER` and `SKEIN_MODEL` override the provider and model; `OLLAMA_HOST` points Skein at an
 Ollama server on another address. Other fields are in `skein/config.py`.
@@ -314,7 +407,7 @@ The tests use a scripted fake client, so they need no API key.
 
 ## Roadmap
 
-- Messaging gateway: talk to Skein from Telegram or Discord
-- Scheduled tasks: jobs Skein runs on its own (daily summaries, checks)
+- More places to message it from (Slack, WhatsApp, Signal)
+- Voice messages from your phone
 - Run several helpers at the same time on independent parts of a job
 - Let helpers continue an earlier job instead of starting fresh

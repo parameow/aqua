@@ -301,10 +301,15 @@ def main(argv: list[str] | None = None) -> int:
         from .web.server import main as ui_main
 
         return ui_main(argv[1:])
+    if argv[:1] == ["gateway"]:
+        from .gateway.cli import main as gateway_main
+
+        return gateway_main(argv[1:])
     if argv == ["team"] or (len(argv) == 3 and argv[:2] == ["team", "test"]):
         return team_main(argv[1:])
     parser = argparse.ArgumentParser(prog="skein", description="A personal AI agent for your terminal.")
-    parser.add_argument("prompt", nargs="*", help="Run this one request and exit. `skein ui` opens the app window.")
+    parser.add_argument("prompt", nargs="*", help="Run this one request and exit. `skein ui` opens the app window; "
+                        "`skein gateway` runs Telegram, Discord and scheduled tasks without it.")
     parser.add_argument("-c", "--continue", dest="cont", action="store_true", help="Resume the latest session.")
     parser.add_argument("-r", "--resume", metavar="ID", help="Resume a session by id.")
     parser.add_argument("--ollama", action="store_true", help="Use a free local model through Ollama.")
