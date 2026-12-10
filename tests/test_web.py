@@ -74,8 +74,10 @@ def running_app(config, workdir, replies):
     server.RequestHandlerClass = make_handler(app, TOKEN, server.server_port)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    client = Client(server.server_port)
+    client.fake = fake
     try:
-        yield Client(server.server_port), app, workdir
+        yield client, app, workdir
     finally:
         app.stop()
         server.shutdown()
@@ -160,11 +162,12 @@ def _run_theme_js(stored):
     src = (Path(__file__).parent.parent / "aqua" / "web" / "static" / "theme.js").read_text()
     harness = (
         "const store = " + json.dumps(stored) + ";\n"
-        "const props = {};\n"
+        "const props = {}; const meta = {};\n"
         "globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null) };\n"
-        "globalThis.document = { documentElement: { dataset: {}, style: { setProperty: (k, v) => { props[k] = v; } } } };\n"
+        "globalThis.document = { documentElement: { dataset: {}, style: { setProperty: (k, v) => { props[k] = v; } } },\n"
+        "  getElementById: (id) => (id === 'themeColor' ? { setAttribute: (k, v) => { meta[k] = v; } } : null) };\n"
         + src
-        + "\nconsole.log(JSON.stringify({ data: document.documentElement.dataset, props }));\n"
+        + "\nconsole.log(JSON.stringify({ data: document.documentElement.dataset, props, meta }));\n"
     )
     out = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30, check=True).stdout
     return json.loads(out)
@@ -180,6 +183,9 @@ def test_theme_script_reads_saved_values():
     assert collapsed["data"]["side"] == "collapsed"
     assert collapsed["props"] == {"--side-w": "320px"}
     assert _run_theme_js({"aqua-side-w": "9000"})["props"] == {}  # out of range: ignored
+    # The browser's bar matches the theme from the first paint.
+    assert _run_theme_js({})["meta"] == {"content": "#121715"}
+    assert _run_theme_js({"aqua-theme": '"light"'})["meta"] == {"content": "#e3e2da"}
 
 
 def test_everyday_conveniences(web):
@@ -196,7 +202,7 @@ def test_everyday_conveniences(web):
         assert f'"{key}"' in js, key
     # Sending while it works queues the message instead of refusing it.
     send = js.split("async function send(text)", 1)[1].split("async function post(text)", 1)[0]
-    assert "queue.push(text)" in send and "is still working" not in js
+    assert "queue.push({ text, pics })" in send
     assert "sendQueued()" in js.split("async turn_end(ev)", 1)[1].split("},", 1)[0]
     # Esc stops a running reply once nothing else is open; long pastes become attachments.
     assert "stopReply()" in js.split('if (e.key === "Escape") {', 1)[1].split("return;\n    }", 1)[0] + "stopReply()"
@@ -310,14 +316,14 @@ def test_new_and_resume(web):
     assert client.json("POST", "/api/resume", {"id": first.id})[0] == 200
     _, state = client.json("GET", "/api/state")
     assert state["session"]["id"] == first.id
-    assert state["items"] == [{"kind": "user", "text": "Old chat"}]
+    assert state["items"] == [{"kind": "user", "text": "Old chat", "msg": 0}]
 
 
 def test_display_items_pairs_tools_with_results():
     messages = [
         {"role": "user", "content": "list files"},
         {"role": "assistant", "content": [
-            {"type": "thinking", "thinking": "hidden"},
+            {"type": "thinking", "thinking": "Check the folder first.", "signature": "sig"},
             {"type": "text", "text": "Looking."},
             {"type": "tool_use", "id": "t1", "name": "run_shell", "input": {"command": "ls"}},
             {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {"query": "aqua"}},
@@ -331,7 +337,9 @@ def test_display_items_pairs_tools_with_results():
     assert [i["kind"] for i in items] == ["user", "assistant", "tool", "web", "assistant"]
     assert items[2]["output"] == "a.txt\nb.txt" and items[2]["status"] == "done"
     assert items[2]["summary"] == "ls"
-    assert "hidden" not in json.dumps(items)
+    # The reasoning stays with the reply it led to, not as a separate message.
+    assert items[1] == {"kind": "assistant", "text": "Looking.", "thinking": "Check the folder first."}
+    assert "sig" not in json.dumps(items)
 
 
 def test_summarize_args():
@@ -638,3 +646,328 @@ def test_edit_approval_shows_a_diff(config, workdir):
     desc = edit_file_tool.approval({"path": "a.py", "old_text": "a\nb\nc", "new_text": "a\nB\nc"}, ctx)
     lines = desc.splitlines()
     assert lines[0].startswith("Edit file ") and "-b" in lines and "+B" in lines and " a" in lines
+
+
+# ---- v3: undo, files, pictures, search, page state, live output -------------------
+
+import base64  # noqa: E402
+
+PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 32).decode("ascii")
+AND_THEN = [[chunk("Okay."), final()]]
+
+
+def _events(q):
+    out = []
+    while not q.empty():
+        out.append(json.loads(q.get()))
+    return out
+
+
+def _chat(client, text, **extra):
+    status, r = client.json("POST", "/api/chat", {"text": text, **extra})
+    assert status == 200, r
+    return client.wait_for(lambda s: not s["running"])
+
+
+def test_undo_a_change(config, workdir):
+    config.approvals = "auto"
+    with running_app(config, workdir, WRITE_NOTES + AND_THEN) as (client, app, _):
+        state = _chat(client, "make notes.txt")
+        tool = state["items"][2]
+        assert tool["undo"] == "ready" and tool["id"]
+        assert (workdir / "notes.txt").read_text() == "hello\n"
+
+        assert client.json("POST", "/api/revert", {"id": tool["id"]})[0] == 200
+        assert not (workdir / "notes.txt").exists()  # it was new, so undo removes it
+        assert client.json("GET", "/api/state")[1]["items"][2]["undo"] == "reverted"
+        assert client.json("POST", "/api/revert", {"id": tool["id"]})[0] == 400  # already undone
+        assert client.json("POST", "/api/revert", {"id": "nope"})[0] == 400
+        assert client.json("POST", "/api/revert", {})[0] == 400
+
+        # the model hears about it with the next message, and the page shows a notice
+        state = _chat(client, "thanks")
+        first = app.agent.session.messages[-2]["content"]
+        assert any("undid your change" in b.get("text", "") for b in first)
+        assert any(i["kind"] == "notice" for i in state["items"])
+        assert [i["text"] for i in state["items"] if i["kind"] == "user"][-1] == "thanks"
+        assert app.pending_notes == []
+
+
+def test_undo_asks_before_throwing_away_later_changes(config, workdir):
+    config.approvals = "auto"
+    (workdir / "notes.txt").write_text("mine\n")
+    with running_app(config, workdir, WRITE_NOTES) as (client, app, _):
+        tool = _chat(client, "make notes.txt")["items"][2]
+        (workdir / "notes.txt").write_text("edited by hand\n")
+        status, r = client.json("POST", "/api/revert", {"id": tool["id"]})
+        assert status == 409 and r["changed"] is True
+        assert (workdir / "notes.txt").read_text() == "edited by hand\n"
+        assert client.json("POST", "/api/revert", {"id": tool["id"], "force": True})[0] == 200
+        assert (workdir / "notes.txt").read_text() == "mine\n"
+
+
+def test_deleting_a_chat_deletes_its_copies(config, workdir):
+    config.approvals = "auto"
+    with running_app(config, workdir, WRITE_NOTES) as (client, app, _):
+        _chat(client, "make notes.txt")
+        backups = app.agent.checkpoints.dir
+        assert list(backups.glob("*.json"))
+        client.json("POST", "/api/session/delete", {"id": app.agent.session.id})
+        assert not backups.exists()
+
+
+def test_file_preview(web):
+    client, app, workdir = web
+    (workdir / "a.txt").write_text("hello\n")
+    (workdir / "pic.png").write_bytes(base64.b64decode(PNG))
+    (workdir / "blob.dat").write_bytes(b"ab\0cd")
+    (workdir / "sub").mkdir()
+    (workdir / "sub" / "x.md").write_text("x")
+
+    def get(path):
+        return client.json("GET", "/api/file?path=" + urllib.parse.quote(path))
+
+    status, r = get("a.txt")
+    assert status == 200 and r["kind"] == "text" and r["text"] == "hello\n" and r["truncated"] is False
+    assert r["path"] == str((workdir / "a.txt").resolve())
+    assert get("`a.txt`")[1]["kind"] == "text"  # pasted with its backticks
+    assert get(str(workdir / "a.txt"))[1]["name"] == "a.txt"
+    r = get("pic.png")[1]
+    assert r["kind"] == "image" and r["data"].startswith("data:image/png;base64,")
+    assert get("blob.dat")[1]["kind"] == "binary"
+    r = get("sub")[1]
+    assert r["kind"] == "folder" and r["entries"] == ["x.md"]
+    assert get("missing.txt")[0] == 404
+    assert get("")[0] == 400
+    assert client.call("GET", "/api/file?path=a.txt", token=None)[0] == 401
+
+
+def test_open_and_reveal_files(web, monkeypatch):
+    from aqua.web import server
+
+    client, app, workdir = web
+    launched = []
+    monkeypatch.setattr(server, "_launch", lambda p, select=False: launched.append((p.name, select)))
+    (workdir / "report.pdf").write_text("%PDF")
+    (workdir / "setup.exe").write_text("MZ")
+    (workdir / "run.sh").write_text("echo hi")
+
+    assert client.json("POST", "/api/file/open", {"path": "report.pdf", "action": "open"})[0] == 200
+    # programs and scripts are never opened, only shown in their folder
+    assert client.json("POST", "/api/file/open", {"path": "setup.exe", "action": "open"})[0] == 400
+    assert client.json("POST", "/api/file/open", {"path": "run.sh", "action": "open"})[0] == 400
+    assert client.json("POST", "/api/file/open", {"path": str(workdir), "action": "open"})[0] == 400
+    assert client.json("POST", "/api/file/open", {"path": "setup.exe", "action": "reveal"})[0] == 200
+    assert client.json("POST", "/api/file/open", {"path": "report.pdf", "action": "run"})[0] == 400
+    assert client.json("POST", "/api/file/open", {"path": "gone.pdf", "action": "open"})[0] == 404
+    assert launched == [("report.pdf", False), ("setup.exe", True)]
+
+
+def test_chat_with_pictures(config, workdir):
+    replies = [[chunk("A tiny picture."), final()], [chunk("Still a picture."), final()]]
+    with running_app(config, workdir, replies) as (client, app, _):
+        state = _chat(client, "", images=[{"media_type": "image/png", "data": PNG}])
+        assert state["items"][0] == {"kind": "user", "text": "", "msg": 0, "images": 1}
+        assert state["session"]["title"] == "Image"
+        sent = client.fake.requests[-1]["messages"]
+        assert [m for m in sent if m["role"] == "user"][-1]["images"] == [PNG]
+
+        status, headers, raw = client.call("GET", f"/api/image?msg=0&n=0&s={app.agent.session.id}")
+        assert status == 200 and raw == base64.b64decode(PNG)
+        assert headers["Content-Type"] == "image/png" and "private" in headers["Cache-Control"]
+        assert client.call("GET", "/api/image?msg=0&n=1")[0] == 404
+        assert client.call("GET", "/api/image?msg=9&n=0")[0] == 404
+        assert client.call("GET", "/api/image?msg=x&n=0")[0] == 404
+        assert client.call("GET", "/api/image?msg=0&n=0&s=../x")[0] == 404
+
+        # trying again keeps the picture
+        assert client.json("POST", "/api/retry", {})[0] == 200
+        client.wait_for(lambda s: not s["running"] and s["items"][-1].get("text") == "Still a picture.")
+        assert app.agent.session.messages[0]["content"][0]["type"] == "image"
+
+
+def test_pictures_are_checked(web):
+    client, _, _ = web
+
+    def send(images):
+        return client.json("POST", "/api/chat", {"text": "look", "images": images})[0]
+
+    assert send([{"media_type": "image/bmp", "data": PNG}]) == 400
+    assert send([{"media_type": "image/png", "data": "not base64!"}]) == 400
+    assert send([{"media_type": "image/png"}]) == 400
+    assert send("picture") == 400
+    assert send([{"media_type": "image/png", "data": PNG}] * 9) == 400
+    big = base64.b64encode(b"\0" * 5_000_001).decode("ascii")
+    assert send([{"media_type": "image/png", "data": big}]) == 400
+    assert client.json("POST", "/api/chat", {"text": " ", "images": []})[0] == 400
+
+
+def test_big_bodies_are_refused(web):
+    client, _, _ = web
+    status, _, _ = client.call("POST", "/api/ui", {"drafts": {"a": "x" * 1_100_000}})
+    assert status == 413
+
+
+def test_search_inside_chats(web):
+    client, app, _ = web
+    _save_session(app, "20260101-000000-aaaaaa", "Garden", text="Plan the **pineapple** beds in `garden.md`")
+    _save_session(app, "20260101-000000-bbbbbb", "Pineapple ideas", text="nothing here")
+    _save_session(app, "20260101-000000-cccccc", "Taxes", text="numbers")
+    status, r = client.json("GET", "/api/search?q=" + urllib.parse.quote("  PINEAPPLE "))
+    assert status == 200
+    by_id = {x["id"]: x for x in r["results"]}
+    assert set(by_id) == {"20260101-000000-aaaaaa", "20260101-000000-bbbbbb"}
+    assert by_id["20260101-000000-aaaaaa"]["match"] == "Plan the pineapple beds in garden.md"
+    assert by_id["20260101-000000-bbbbbb"]["match"] == ""  # matched its title
+    assert client.json("GET", "/api/search?q=p")[1]["results"] == []
+    assert client.call("GET", "/api/search?q=pineapple", token=None)[0] == 401
+
+
+def test_page_state_is_kept_in_aqua_home(web):
+    client, app, _ = web
+    assert client.json("GET", "/api/state")[1]["ui"] == {}
+    status, r = client.json("POST", "/api/ui", {"pins": ["a"], "drafts": {"a": "half a thought"}})
+    assert status == 200 and r["ui"] == {"pins": ["a"], "drafts": {"a": "half a thought"}}
+    client.json("POST", "/api/ui", {"tabs": ["a", "b"]})
+    saved = json.loads((app.config.home / "ui-state.json").read_text())
+    assert saved == {"pins": ["a"], "drafts": {"a": "half a thought"}, "tabs": ["a", "b"]}
+    assert client.json("GET", "/api/state")[1]["ui"]["tabs"] == ["a", "b"]
+    assert client.json("POST", "/api/ui", {"theme": "dark"})[0] == 400
+    assert client.json("POST", "/api/ui", {"pins": "a"})[0] == 400
+    assert client.json("POST", "/api/ui", {"drafts": []})[0] == 400
+
+    # a broken file is ignored, not fatal
+    (app.config.home / "ui-state.json").write_text("{nope")
+    assert client.json("GET", "/api/state")[1]["ui"] == {}
+
+
+def test_deleting_a_chat_forgets_its_pins_and_drafts(web):
+    client, app, _ = web
+    s = _save_session(app, "20260101-000000-aaaaaa", "Old")
+    client.json("POST", "/api/ui", {"pins": [s.id, "x"], "tabs": [s.id], "drafts": {s.id: "hi", "x": "y"}})
+    client.json("POST", "/api/session/delete", {"id": s.id})
+    assert client.json("GET", "/api/state")[1]["ui"] == {"pins": ["x"], "tabs": [], "drafts": {"x": "y"}}
+
+
+def test_live_command_output(config, workdir):
+    config.approvals = "auto"
+    replies = [
+        [chunk(tool_calls=[{"function": {"name": "run_shell", "arguments": {"command": "echo one; echo two"}}}]),
+         final()],
+        [chunk("Ran it."), final()],
+    ]
+    with running_app(config, workdir, replies) as (client, app, _):
+        q = app.bus.subscribe()
+        _chat(client, "run it")
+        events = _events(q)
+        call = next(e for e in events if e["type"] == "tool_call")
+        live = "".join(e["delta"] for e in events if e["type"] == "tool_output")
+        result = next(e for e in events if e["type"] == "tool_result")
+        assert "one\ntwo" in live
+        assert result["id"] == call["id"] and not result.get("undo")  # a command has nothing to undo
+        # live output comes before the result
+        kinds = [e["type"] for e in events]
+        assert kinds.index("tool_output") < kinds.index("tool_result")
+
+
+def test_context_meter(config, workdir):
+    with running_app(config, workdir, [[chunk("Hi."), final()]]) as (client, app, _):
+        state = client.json("GET", "/api/state")[1]
+        assert state["context"]["tokens"] == 0 and state["context"]["limit"] > 0
+        assert state["price"] is None  # local models are free
+        q = app.bus.subscribe()
+        _chat(client, "hello")
+        end = next(e for e in _events(q) if e["type"] == "turn_end")
+        assert end["context"] == 57
+        assert client.json("GET", "/api/state")[1]["context"]["tokens"] == 57
+
+
+def test_price_for_claude_models(web):
+    client, app, _ = web
+    app.config.provider = "anthropic"
+    app.config.model = "claude-opus-5-5"
+    state = client.json("GET", "/api/state")[1]
+    assert state["price"] == [4, 20, 0.2, 5] and state["context"]["limit"] == 1_000_000
+
+
+def test_each_chat_keeps_its_folder(web, tmp_path):
+    client, app, _ = web
+    a, b = tmp_path / "ProjectA", tmp_path / "ProjectB"
+    a.mkdir()
+    b.mkdir()
+    assert client.json("POST", "/api/cwd", {"path": str(a)})[0] == 200
+    first = app.agent.session
+    first.title = "In A"
+    first.messages = [{"role": "user", "content": "hi"}]
+    first.save()
+    assert json.loads(first.path.read_text())["cwd"] == str(a.resolve())
+
+    client.json("POST", "/api/new", {})
+    client.json("POST", "/api/cwd", {"path": str(b)})
+    assert client.json("GET", "/api/state")[1]["cwd"] == str(b.resolve())
+    client.json("POST", "/api/resume", {"id": first.id})
+    assert client.json("GET", "/api/state")[1]["cwd"] == str(a.resolve())
+    assert f"Working directory: {a.resolve()}" in app.agent.session.system
+
+
+def test_older_chats_find_their_folder(config, tmp_path):
+    from aqua.session import Session, folder_from_prompt
+
+    assert folder_from_prompt("x\n- Working directory: C:\\Users\\me\\Docs\n- y") == "C:\\Users\\me\\Docs"
+    assert folder_from_prompt("nothing") == ""
+    s = Session(config, "20260101-000000-aaaaaa")
+    s.messages = [{"role": "user", "content": "hi"}]
+    s.save()
+    data = json.loads(s.path.read_text())
+    del data["cwd"]
+    data["system"] = f"- Working directory: {tmp_path}"
+    s.path.write_text(json.dumps(data))
+    assert Session.load(config, s.id).cwd == str(tmp_path)
+
+
+def test_session_saves_the_model_in_use(config):
+    from aqua.session import Session
+
+    config.provider = "ollama"
+    config.ollama_model = "qwen3:8b"
+    s = Session(config, "20260101-000000-aaaaaa")
+    s.save()
+    data = json.loads(s.path.read_text())
+    assert data["model"] == config.active_model == "qwen3:8b" and data["provider"] == "ollama"
+
+
+def test_app_prompt_says_markdown_is_shown(web, memory, skills, workdir):
+    from aqua.prompt import build_system_prompt
+
+    _, app, _ = web
+    assert "renders headings" in app.agent.session.system
+    assert "renders headings" not in build_system_prompt(memory, skills, workdir)
+
+
+def test_local_reasoning_is_kept(config, workdir):
+    config.show_thinking = True
+    thought = {"model": "qwen3:8b", "message": {"role": "assistant", "content": "", "thinking": "Check the folder."},
+               "done": False}
+    replies = [[thought, chunk("All good."), final()]]
+    with running_app(config, workdir, replies) as (client, app, _):
+        state = _chat(client, "check")
+        assert state["items"][1] == {"kind": "assistant", "text": "All good.", "thinking": "Check the folder."}
+        assert app.agent.session.thinking == {"1": "Check the folder."}
+        # and it is still there after reopening the chat
+        sid = app.agent.session.id
+        client.json("POST", "/api/new", {})
+        client.json("POST", "/api/resume", {"id": sid})
+        assert client.json("GET", "/api/state")[1]["items"][1]["thinking"] == "Check the folder."
+
+
+def test_drop_from_prunes_reasoning(config):
+    from aqua.session import NOTE_PREFIX, Session, user_text
+
+    s = Session(config, "20260101-000000-aaaaaa")
+    s.messages = [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"},
+                  {"role": "user", "content": "c"}, {"role": "assistant", "content": "d"}]
+    s.thinking = {"1": "x", "3": "y"}
+    s.drop_from(2)
+    assert len(s.messages) == 2 and s.thinking == {"1": "x"}
+    assert user_text([{"type": "text", "text": NOTE_PREFIX + "hi)"}, {"type": "text", "text": "typed"}]) == "typed"
+    assert user_text([{"type": "tool_result", "tool_use_id": "t", "content": "x"}]) is None

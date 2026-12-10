@@ -29,6 +29,37 @@ def dump_block(block: Any) -> dict:
     )
 
 
+_FOLDER_LINE = re.compile(r"^- Working directory: (.+)$", re.MULTILINE)
+
+
+def folder_from_prompt(system: str) -> str:
+    """The working folder written into a session's system prompt (older chats didn't store it)."""
+    m = _FOLDER_LINE.search(system or "")
+    return m.group(1).strip() if m else ""
+
+
+# Text the app adds to a user message for the model, e.g. that the user undid a change.
+NOTE_PREFIX = "(Note from the app: "
+
+
+def is_note(block: Any) -> bool:
+    return isinstance(block, dict) and block.get("type") == "text" and str(block.get("text", "")).startswith(NOTE_PREFIX)
+
+
+def user_text(content: Any) -> str | None:
+    """The words of a message the user typed (None for tool results)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list) and not any(
+        isinstance(b, dict) and b.get("type") == "tool_result" for b in content
+    ):
+        return "\n".join(
+            b.get("text", "") for b in content
+            if isinstance(b, dict) and b.get("type") == "text" and not is_note(b)
+        )
+    return None
+
+
 class Session:
     def __init__(self, config: Config, session_id: str | None = None):
         self.config = config
@@ -43,6 +74,11 @@ class Session:
         self.system: str = ""
         # Seconds each tool call took, by tool_use id (shown in the app window).
         self.tool_times: dict[str, float] = {}
+        # The folder this chat works in. Each chat keeps its own.
+        self.cwd: str = ""
+        # Reasoning a local model showed, by the index of its assistant message.
+        # (Claude's reasoning is kept in its own blocks.)
+        self.thinking: dict[str, str] = {}
 
     @property
     def path(self) -> Path:
@@ -53,11 +89,14 @@ class Session:
         data = {
             "id": self.id,
             "title": self.title,
-            "model": self.config.model,
+            "model": self.config.active_model,
+            "provider": self.config.provider,
+            "cwd": self.cwd,
             "container_id": self.container_id,
             "system": self.system,
             "messages": self.messages,
             "tool_times": self.tool_times,
+            "thinking": self.thinking,
         }
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -73,7 +112,14 @@ class Session:
         s.title = data.get("title", "")
         s.system = data.get("system", "")
         s.tool_times = data.get("tool_times") or {}
+        s.thinking = data.get("thinking") or {}
+        s.cwd = data.get("cwd") or folder_from_prompt(s.system)
         return s
+
+    def drop_from(self, index: int) -> None:
+        """Remove messages from index on, and what was kept about them."""
+        del self.messages[index:]
+        self.thinking = {k: v for k, v in self.thinking.items() if k.isdigit() and int(k) < index}
 
     @staticmethod
     def file_for(config: Config, session_id: str) -> Path:

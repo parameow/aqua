@@ -56,27 +56,41 @@ green-black (dark, the default) or the same colours flipped (light); switch with
 
 - **Chat** with replies in full Markdown: tables, checklists, quotes and code with syntax colours
   and a Copy button. Hover a message to copy it; **Retry** or **Edit** your latest message to run it again.
-- **See the work.** Each command and file change is a card with its status and how long it took. File
-  edits show exactly what changed (green lines added, red lines removed). Three or more finished
-  steps fold into one line, like *5 steps · Read 2 files, Searched, Edited a file*.
+- **See the work.** Each command and file change is a card with its status and how long it took. A
+  command's output streams into its card while it runs. File edits show exactly what changed (green
+  lines added, red lines removed). Three or more finished steps fold into one line, like
+  *5 steps · Read 2 files, Searched, Edited a file*.
+- **Undo.** Every file aqua writes or edits gets an **Undo** button that puts the file back the way it
+  was (a file it created is removed). If you changed the file again since, aqua asks before throwing
+  that away, and it is told about the undo before your next message.
+- **Click a file name** in a reply to preview it, open it, show it in its folder or copy its path.
+  Programs and scripts are never opened from here, only shown in their folder.
+- **Pictures.** Paste a screenshot, drag pictures in, or use the clip (up to 8 at a time, 5 MB each).
+  They go to the model with your message; local models need one that can see pictures (like `llava`
+  or `qwen2.5vl`).
+- **Reasoning is kept.** When the model thinks before it answers, a *Thought for 3s* line above the
+  reply opens to show what it thought, also after you reopen the chat.
 - **Team cards** show which helper is working, whether it may change files, which folder it's in, a
-  live timer, and its answer.
+  live timer, what it's doing right now (*▸ Read notes.txt*), and its answer.
 - **Approvals.** Before aqua runs a command or changes a file it asks: **Allow** (`Y`), **Always
   allow** (`A`) or **Don't allow** (`N`). The shield in the status bar shows whether it asks
   first; click it to switch.
 - **In the status bar:** click the **model** to switch (your Ollama models are listed with their
-  size), the **folder** to change where aqua works, and the token count for a breakdown. Attach
-  text files with the clip in the message box, or drag them in.
+  size), the **folder** to change where aqua works, and the context meter (how full the model's
+  memory of this chat is, plus an estimated cost for Claude) for a breakdown. Attach text files with
+  the clip in the message box, or drag them in.
+- **Each chat keeps its own folder.** Reopen a chat and aqua is back in the folder it was working in.
 - **Start page:** the working folder, model and safety setting at a glance (click any to change it),
   four suggestions to try, quick set-up links and your recent chats.
-- **Chats** are grouped by day and searchable. Pin, rename, export to Markdown or delete them from
+- **Chats** are grouped by day. Search finds words inside your chats too, not only their titles. Pin, rename, export to Markdown or delete them from
   the `⋯` menu, or click the title at the top to rename. Pinned chats stay at the top.
 - **Chat tabs.** Chats you open stay as tabs across the top, like files in an editor. Click to
-  switch; `×` or a middle click closes one.
+  switch; `×` or a middle click closes one. aqua works on one chat at a time, so it asks you to wait
+  (or stop it with `Esc`) before you switch away from a chat that's still running.
 - **Keep typing while it works.** Send a message while aqua is busy and it waits in line above the
   box, then goes out when the reply finishes (click it to edit it, `×` to drop it). `Esc` or Stop
   ends the reply; anything still waiting comes back to the box.
-- **Drafts are kept** per chat, even after you close the window.
+- **Drafts, pins and tabs are kept** in `~/.aqua/ui-state.json`, so they're the same in any browser.
 - **Long pastes** (a log, a big file) become an attachment instead of filling the box.
 - **Code blocks** have a Wrap button for long lines (it applies to every block and is remembered).
 - **Drag the edge of the chat list** to make it wider or narrower; double-click the edge to reset.
@@ -84,6 +98,7 @@ green-black (dark, the default) or the same colours flipped (light); switch with
   hand, with a live preview. **Team** shows who's ready and how to set up the rest.
 - **Settings:** light, dark or system theme, Ollama or Claude, effort, web tools, the Ollama address
   and context size, and an optional notification when a long reply finishes in the background.
+  Changes apply straight away; there's no Save button.
 - Works on narrow windows and phones (the rail and chats slide in from the left), hides the chat list
   with `Ctrl+B`, and reconnects by itself if aqua restarts.
 
@@ -210,7 +225,8 @@ description: Build and deploy the Hugo blog to the VPS
 3. Check https://example.com loads; purge the CDN cache if it shows the old version.
 ```
 
-**Sessions.** Every conversation is saved to `~/.aqua/sessions/` and can be resumed.
+**Sessions.** Every conversation is saved to `~/.aqua/sessions/` and can be resumed. Copies kept for
+Undo live in `~/.aqua/backups/<chat>/` and are deleted with their chat.
 
 ## Claude or a local model
 
@@ -279,6 +295,5 @@ The tests use a scripted fake client, so they need no API key.
 
 - Messaging gateway: talk to aqua from Telegram or Discord
 - Scheduled tasks: jobs aqua runs on its own (daily summaries, checks)
-- Search across past sessions
 - Run several helpers at the same time on independent parts of a job
 - Let helpers continue an earlier job instead of starting fresh

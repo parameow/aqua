@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -204,7 +205,8 @@ def build_command(
     on_cmdline = _arg_safe(exe, task)
     extra = [str(a) for a in extra]
     if helper.key == "claude":
-        argv = [exe, "-p", "--output-format", "json",
+        # stream-json reports each step as it happens, so the app can show progress.
+        argv = [exe, "-p", "--output-format", "stream-json", "--verbose",
                 "--permission-mode", "bypassPermissions" if work else "plan", *extra]
         return (argv + [task], None) if on_cmdline else (argv, task)
     if helper.key == "chatgpt":
@@ -243,6 +245,10 @@ def _json_object(text: str) -> dict | None:
 def extract_answer(helper: Helper, stdout: str, answer_file: Path) -> tuple[str, bool]:
     """Return (answer, failed)."""
     if helper.key == "claude":
+        for line in reversed(stdout.splitlines()):
+            data = _json_object(line) if line.lstrip().startswith("{") else None
+            if data is not None and data.get("type") == "result":
+                return str(data.get("result") or ""), bool(data.get("is_error"))
         data = _json_object(stdout)
         if data is not None and "result" in data:
             return str(data.get("result") or ""), bool(data.get("is_error"))
@@ -284,6 +290,60 @@ def _kill_tree(proc: subprocess.Popen) -> None:
         pass
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def _short(value: object, n: int = 140) -> str:
+    text = " ".join(str(value).split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def progress_line(helper: Helper, line: str) -> str:
+    """One line of a helper's output as people can read it ("" to skip it)."""
+    line = _ANSI.sub("", line).rstrip()
+    if not line.strip():
+        return ""
+    if helper.key == "claude" and line.lstrip().startswith("{"):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            return ""
+        if event.get("type") != "assistant":
+            return ""
+        parts = []
+        for block in (event.get("message") or {}).get("content") or []:
+            if block.get("type") == "tool_use":
+                args = block.get("input") or {}
+                detail = next((args[k] for k in ("command", "file_path", "path", "pattern", "url", "query",
+                                                 "description") if args.get(k)), "")
+                parts.append(f"▸ {block.get('name', 'tool')} {_short(detail)}".rstrip())
+            elif block.get("type") == "text" and block.get("text", "").strip():
+                parts.append(_short(block["text"].strip().splitlines()[0]))
+        return "\n".join(parts)
+    if helper.key == "gemini" and line.lstrip().startswith(("{", "}", '"')):
+        return ""  # its JSON answer, shown once it's done
+    return _short(line, 300)
+
+
+class _Tail:
+    """Follows a file another program is writing, a line at a time."""
+
+    def __init__(self, path: Path):
+        self.path, self.pos, self.rest = path, 0, b""
+
+    def lines(self) -> list[str]:
+        try:
+            with open(self.path, "rb") as f:
+                f.seek(self.pos)
+                data = f.read()
+        except OSError:
+            return []
+        self.pos += len(data)
+        data = self.rest + data
+        *done, self.rest = data.split(b"\n")
+        return [d.decode("utf-8", "replace") for d in done]
+
+
 def _tail(text: str, n: int = 1500) -> str:
     text = text.strip()
     return text if len(text) <= n else "..." + text[-n:]
@@ -301,6 +361,7 @@ def run(
     workdir: str,
     config: Config,
     cancelled: Callable[[], bool] = lambda: False,
+    progress: Callable[[str], None] = lambda _text: None,
 ) -> str:
     helper = HELPERS.get(key)
     if helper is None:
@@ -353,8 +414,18 @@ def run(
                 except OSError:
                     pass
             reason = None
+            tails = [_Tail(out_path), _Tail(err_path)]
+
+            def report() -> None:
+                for tail in tails:
+                    for raw in tail.lines():
+                        shown = progress_line(helper, raw)
+                        if shown:
+                            progress(shown + "\n")
+
             try:
                 while proc.poll() is None:
+                    report()
                     if cancelled():
                         reason = "stopped"
                         break
@@ -367,6 +438,7 @@ def run(
                 raise
             if reason:
                 _kill_tree(proc)
+            report()
         elapsed = time.monotonic() - started
         stdout = out_path.read_text(encoding="utf-8", errors="replace")
         stderr = err_path.read_text(encoding="utf-8", errors="replace")

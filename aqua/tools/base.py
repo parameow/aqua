@@ -21,6 +21,10 @@ class ToolContext:
     approve: Callable[[str], bool] = lambda _desc: True
     # Returns True once the user has asked to stop (long-running tools poll it).
     cancelled: Callable[[], bool] = lambda: False
+    # Called with output as it arrives (a command's lines, a helper's progress).
+    progress: Callable[[str], None] = lambda _text: None
+    # Called with a file's path right before a tool changes it, so it can be undone.
+    checkpoint: Callable[[Any], None] = lambda _path: None
 
 
 @dataclass

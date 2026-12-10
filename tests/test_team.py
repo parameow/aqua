@@ -34,6 +34,8 @@ FAKE = textwrap.dedent(
         sys.exit(1)
     prompt = args[-1] if args and args[-1] not in ("-",) and not args[-1].startswith("-") else stdin
     if kind == "claude":
+        print(json.dumps({{"type": "system", "subtype": "init"}}))
+        print(json.dumps({{"type": "assistant", "message": {{"content": [{{"type": "tool_use", "name": "Bash", "input": {{"command": "ls -la"}}}}]}}}}), flush=True)
         print(json.dumps({{"type": "result", "is_error": False, "result": "claude says hi"}}))
     elif kind == "codex":
         out = args[args.index("-o") + 1]
@@ -78,7 +80,7 @@ def test_claude_look(config, workdir, fakes):
     assert out.startswith("Claude finished") and out.endswith("claude says hi")
     (call,) = fakes()
     args = call["args"]
-    assert args[:3] == ["-p", "--output-format", "json"]
+    assert args[:4] == ["-p", "--output-format", "stream-json", "--verbose"]
     assert args[args.index("--permission-mode") + 1] == "plan"
     assert "What is in this folder?" in args[-1] and team.LOOK_RULE in args[-1]
     assert os.path.samefile(call["cwd"], workdir)
@@ -185,3 +187,23 @@ def test_prompt_lists_installed_helpers(config, workdir, fakes, memory, skills, 
 def test_prompt_when_nobody_installed(config, monkeypatch):
     monkeypatch.setattr(team, "find_executable", lambda h, c: None)
     assert "No helper agents are installed" in team.prompt_section(config)
+
+
+def test_progress_lines():
+    claude, gemini, codex = team.HELPERS["claude"], team.HELPERS["gemini"], team.HELPERS["chatgpt"]
+    event = {"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "name": "Read", "input": {"file_path": "notes.txt"}},
+        {"type": "text", "text": "Looks fine.\nMore detail"}]}}
+    assert team.progress_line(claude, json.dumps(event)) == "▸ Read notes.txt\nLooks fine."
+    assert team.progress_line(claude, json.dumps({"type": "result", "result": "x"})) == ""
+    assert team.progress_line(claude, "{not json") == ""
+    assert team.progress_line(gemini, '{"response": "hi"}') == ""
+    assert team.progress_line(codex, "\x1b[32mworking\x1b[0m  ") == "working"
+    assert team.progress_line(codex, "   ") == ""
+
+
+def test_helper_progress_is_reported(config, workdir, fakes):
+    seen = []
+    out = team.run("claude", "look around", "look", str(workdir), config, progress=seen.append)
+    assert out.endswith("claude says hi")
+    assert "▸ Bash ls -la" in "\n".join(seen)

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#121715">
+<meta name="theme-color" content="#121715" id="themeColor">
 <title>aqua</title>
 <link rel="icon" href="favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,7 +31,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5v-15ZM5 19.5A1.5 1.5 0 0 0 6.5 21H19"/><path d="M9 8h6M9 11.5h4"/></svg>
     </button>
     <span class="rail-gap"></span>
-    <button class="rail-btn" id="themeBtn" type="button" aria-label="Switch theme" title="Switch theme">
+    <button class="rail-btn" id="themeBtn" type="button" aria-label="Theme: dark. Click to switch" title="Theme: dark">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10Z"/></svg>
     </button>
     <button class="rail-btn" type="button" data-panel="settings" aria-label="Settings" title="Settings">
@@ -43,10 +43,11 @@
     <div class="side-top">
       <span class="wordmark" id="wordmark" translate="no">aqua</span>
       <button class="icon-btn collapse-btn" id="collapseBtn" type="button" aria-label="Hide chats" title="Hide chats (Ctrl+B)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15M15.5 10l-2 2 2 2"/></svg>
+        <svg class="ic-hide" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15M15.5 10l-2 2 2 2"/></svg>
+        <svg class="ic-close" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </div>
-    <button class="new-chat" id="newChat" type="button" title="New chat (Ctrl+Shift+O)">
+    <button class="new-chat" id="newChat" type="button" title="New chat (Alt+N)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       New chat
       <kbd id="newChatKbd">Alt N</kbd>
@@ -106,7 +107,7 @@
           <div class="attachments" id="attachments"></div>
           <textarea id="input" rows="1" placeholder="Message aqua" aria-label="Message"></textarea>
           <div class="toolbar">
-            <button class="icon-btn" id="attachBtn" type="button" aria-label="Attach files" title="Attach files">
+            <button class="icon-btn" id="attachBtn" type="button" aria-label="Attach files or pictures" title="Attach files or pictures (you can also paste a screenshot)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11.5-7.8 7.8a5 5 0 0 1-7-7l8.2-8.3a3.4 3.4 0 0 1 4.8 4.8l-8.2 8.3a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/></svg>
             </button>
             <input type="file" id="fileInput" multiple hidden>
@@ -123,7 +124,7 @@
         </div>
       </form>
     </div>
-    <div class="drop-hint" id="dropHint" hidden>Drop files to add them to your message</div>
+    <div class="drop-hint" id="dropHint" hidden>Drop files or pictures to add them to your message</div>
 
     <section class="panel" id="panel" role="region" aria-labelledby="panelTitle" hidden>
       <header class="panel-head">
@@ -151,9 +152,9 @@
       <span id="safetyText">Asks first</span>
     </button>
     <span class="spacer"></span>
-    <button class="sb-item" id="usagePill" type="button" hidden aria-haspopup="dialog" title="Tokens used in this chat">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>
-      <span id="usageText">0</span><span class="lbl">tokens</span>
+    <button class="sb-item" id="usagePill" type="button" hidden aria-haspopup="dialog" title="How full the model's memory of this chat is">
+      <span class="ctx-bar" id="ctxBar" aria-hidden="true"><i></i></span>
+      <span id="usageText">0</span><span class="lbl" id="usageLbl">context</span>
     </button>
     <button class="sb-item" id="keysBtn" type="button" title="Keyboard shortcuts (?)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></svg>

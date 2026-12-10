@@ -1,20 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="aqua">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#5BE0EC"/>
-      <stop offset="1" stop-color="#12B3C4"/>
-    </linearGradient>
-    <linearGradient id="w" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0E8FA0"/>
-      <stop offset="1" stop-color="#0A6F7E"/>
-    </linearGradient>
     <clipPath id="drop">
-      <path d="M32 3C32 3 11 27.5 11 41.5a21 21 0 0 0 42 0C53 27.5 32 3 32 3Z"/>
+      <path d="M32 4C32 4 12 27.6 12 41a20 20 0 0 0 40 0C52 27.6 32 4 32 4Z"/>
     </clipPath>
   </defs>
-  <path d="M32 3C32 3 11 27.5 11 41.5a21 21 0 0 0 42 0C53 27.5 32 3 32 3Z" fill="url(#g)"/>
+  <!-- A flat drop in aqua's jade, with deep water in its lower half and one bone highlight. -->
+  <path d="M32 4C32 4 12 27.6 12 41a20 20 0 0 0 40 0C52 27.6 32 4 32 4Z" fill="#9fc7b8"/>
   <g clip-path="url(#drop)">
-    <path d="M4 43c6.5-5 13-5 19.5 0s13 5 19.5 0 13-5 17 0V70H4Z" fill="url(#w)"/>
+    <path d="M6 41.5c4.4-3.6 8.8-3.6 13.2 0s8.8 3.6 13.2 0 8.8-3.6 13.2 0 8.8 3.6 13.2 0V68H6Z" fill="#2f6b5b"/>
   </g>
-  <path d="M20.5 36.5c.8-5.5 4.3-11 8-15.8" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M21.5 35.5c.7-4.6 3.4-9.2 6.4-13.2" fill="none" stroke="#eceae3" stroke-opacity=".9" stroke-width="3.2" stroke-linecap="round"/>
 </svg>

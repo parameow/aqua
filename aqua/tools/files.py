@@ -70,6 +70,7 @@ def _write_approval(args: dict, ctx: ToolContext) -> str | None:
 
 def _write(args: dict, ctx: ToolContext) -> str:
     path = _resolve(args["path"], ctx)
+    ctx.checkpoint(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(args["content"], encoding="utf-8")
     return f"Wrote {len(args['content'])} characters to {path}"
@@ -119,6 +120,7 @@ def _edit(args: dict, ctx: ToolContext) -> str:
         raise ToolError(
             f"old_text occurs {count} times. Add surrounding lines to make it unique, or set replace_all."
         )
+    ctx.checkpoint(path)
     path.write_text(text.replace(old, new) if args.get("replace_all") else text.replace(old, new, 1), encoding="utf-8")
     return f"Edited {path} ({count if args.get('replace_all') else 1} replacement(s))"
 

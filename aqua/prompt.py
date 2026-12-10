@@ -25,7 +25,7 @@ then report the outcome briefly and plainly.
 proceed instead of retrying the same thing.
 - If something fails, read the error, fix the cause and try again; don't repeat a failing call unchanged.
 - Never invent results. If you couldn't do or verify something, say so.
-- Keep replies short. Use markdown sparingly; the terminal shows it as plain text.
+- Keep replies short. {format}
 
 # Memory
 Your memory (below) was loaded when this session started. Use the memory tool to keep it current, \
@@ -40,9 +40,22 @@ covers it; if so, load it with skill_view and follow it. After finishing a task 
 effort to figure out and is likely to recur, save the working procedure with skill_manage. If a \
 skill turns out wrong or outdated while you use it, fix it right away."""
 
+FORMATTING = {
+    "terminal": "Use markdown sparingly; the terminal shows it as plain text.",
+    "app": (
+        "Use markdown where it helps: the app window renders headings, lists, tables and code "
+        "blocks. Put file paths in backticks; the user can click them to preview or open the file."
+    ),
+}
+
 
 def build_system_prompt(
-    memory: MemoryStore, skills: SkillStore, cwd: Path, web: bool = True, team_section: str = ""
+    memory: MemoryStore,
+    skills: SkillStore,
+    cwd: Path,
+    web: bool = True,
+    team_section: str = "",
+    surface: str = "terminal",
 ) -> str:
     env = (
         f"# Environment\n"
@@ -53,7 +66,9 @@ def build_system_prompt(
     )
     return "\n\n".join(
         [
-            IDENTITY.replace("{web}", ", search the web" if web else ""),
+            IDENTITY.replace("{web}", ", search the web" if web else "").replace(
+                "{format}", FORMATTING.get(surface, FORMATTING["terminal"])
+            ),
             env,
             "# Your memory\n" + memory.render(),
             "# Your skills\n" + skills.render_index(),

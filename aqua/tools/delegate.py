@@ -42,6 +42,7 @@ def _run(args: dict, ctx: ToolContext) -> str:
             _workdir(args, ctx),
             ctx.config,
             cancelled=ctx.cancelled,
+            progress=ctx.progress,
         )
     except team.HelperError as e:
         raise ToolError(str(e)) from e

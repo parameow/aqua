@@ -7,11 +7,12 @@ import time
 from pathlib import Path
 from typing import Any, Protocol
 
+from .checkpoints import Checkpoints
 from .config import Config
 from .memory import MemoryStore
 from . import team
 from .prompt import build_system_prompt
-from .session import Session, dump_block
+from .session import NOTE_PREFIX, Session, dump_block
 from .skills import SkillStore
 from .tools import ToolContext, build_registry, server_tools
 
@@ -57,24 +58,37 @@ class Agent:
             # Local models have small context windows: keep tool output short.
             config.max_tool_output = min(config.max_tool_output, 8000)
         self.ui = ui
-        self.cwd = (cwd or Path.cwd()).resolve()
+        self.session = session or Session(config)
+        # A chat keeps the folder it was started in, when that folder still exists.
+        saved = Path(self.session.cwd).expanduser() if self.session.cwd else None
+        self.cwd = (saved if saved is not None and saved.is_dir() else (cwd or Path.cwd())).resolve()
+        self.session.cwd = str(self.cwd)
         config.ensure_dirs()
         self.memory = MemoryStore(config)
         self.skills = SkillStore(config)
         self.registry = build_registry(self.memory, self.skills)
-        self.session = session or Session(config)
         if not self.session.system:
             web = config.web_tools and config.provider != "ollama"
             self.session.system = build_system_prompt(
-                self.memory, self.skills, self.cwd, web=web, team_section=team.prompt_section(config)
+                self.memory, self.skills, self.cwd, web=web, team_section=team.prompt_section(config),
+                surface=getattr(ui, "surface", "terminal"),
             )
+        self.checkpoints = Checkpoints(config.home, self.session.id)
+        # The tool call running now (its file changes are saved under this id).
+        self.current_tool_id = ""
+        self.last_tool_id = ""
+        self.last_undoable = False
         self.ctx = ToolContext(
             config=config,
             cwd=self.cwd,
             approve=self._approve,
             cancelled=getattr(ui, "cancelled", lambda: False),
+            progress=getattr(ui, "tool_progress", lambda _text: None),
+            checkpoint=lambda path: self.checkpoints.before(self.current_tool_id, path),
         )
         self.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
+        # How much of the context window the last request filled, in tokens.
+        self.context_tokens = 0
 
     # -- approvals ------------------------------------------------------------
 
@@ -165,14 +179,33 @@ class Agent:
         self.usage["output"] += getattr(u, "output_tokens", 0) or 0
         self.usage["cache_read"] += getattr(u, "cache_read_input_tokens", 0) or 0
         self.usage["cache_write"] += getattr(u, "cache_creation_input_tokens", 0) or 0
+        self.context_tokens = (
+            (getattr(u, "input_tokens", 0) or 0)
+            + (getattr(u, "cache_read_input_tokens", 0) or 0)
+            + (getattr(u, "cache_creation_input_tokens", 0) or 0)
+            + (getattr(u, "output_tokens", 0) or 0)
+        )
 
     # -- the loop -------------------------------------------------------------
 
-    def run(self, user_text: str) -> str:
-        """Handle one user message. Returns the final text reply."""
+    def run(self, user_text: str, images: list[dict] | None = None, notes: list[str] | None = None) -> str:
+        """Handle one user message. Returns the final text reply.
+
+        images: [{"media_type": "image/png", "data": <base64>}]. notes: things the
+        app tells the model alongside the message (e.g. that a change was undone)."""
         if not self.session.title:
-            self.session.title = user_text.strip().splitlines()[0][:80] if user_text.strip() else ""
-        self.session.messages.append({"role": "user", "content": user_text})
+            first = user_text.strip().splitlines()[0][:80] if user_text.strip() else ""
+            self.session.title = first or ("Image" if images else "")
+        content: str | list = user_text
+        if images or notes:
+            content = [
+                {"type": "image", "source": {"type": "base64", "media_type": im["media_type"], "data": im["data"]}}
+                for im in images or []
+            ]
+            content += [{"type": "text", "text": f"{NOTE_PREFIX}{n})"} for n in notes or []]
+            if user_text.strip():
+                content.append({"type": "text", "text": user_text})
+        self.session.messages.append({"role": "user", "content": content})
         self.session.save()
 
         pauses = 0
@@ -194,6 +227,8 @@ class Agent:
                 return ""
 
             content = [dump_block(b) for b in response.content]
+            if getattr(response, "thinking", ""):
+                self.session.thinking[str(len(self.session.messages))] = response.thinking
             self.session.messages.append({"role": "assistant", "content": content})
             self.session.save()
             final_text = "".join(b.text for b in response.content if b.type == "text")
@@ -234,10 +269,16 @@ class Agent:
                     )
                 else:
                     args = block.input if isinstance(block.input, dict) else {}
+                    self.current_tool_id = self.last_tool_id = block.id
+                    self.last_undoable = False
                     self.ui.tool_call(block.name, args)
                     started = time.monotonic()
-                    out, err = self.registry.run(block.name, block.input, self.ctx)
-                    self.session.tool_times[block.id] = round(time.monotonic() - started, 1)
+                    try:
+                        out, err = self.registry.run(block.name, block.input, self.ctx)
+                    finally:
+                        self.last_undoable = self.checkpoints.after(block.id, ok=True)
+                        self.current_tool_id = ""
+                    self.session.tool_times[block.id] = round(time.monotonic() - started, 2)
                     self.ui.tool_result(block.name, out, err)
                 results.append(
                     {"type": "tool_result", "tool_use_id": block.id, "content": out, "is_error": err}

@@ -12,4 +12,9 @@
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
   else if (t !== "system") document.documentElement.dataset.theme = "dark";
   if (w >= 200 && w <= 440) document.documentElement.style.setProperty("--side-w", w + "px");
+  // The browser's own bar follows the theme (app.js refines it from the brand's colours).
+  var dark = document.documentElement.dataset.theme === "dark" ||
+    (!document.documentElement.dataset.theme && typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches);
+  var meta = document.getElementById ? document.getElementById("themeColor") : null;
+  if (meta) meta.setAttribute("content", dark ? "#121715" : "#e3e2da");
 })();
