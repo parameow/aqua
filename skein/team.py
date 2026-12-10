@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from . import billing
 from .config import Config
 
 IS_WINDOWS = sys.platform == "win32"
@@ -410,6 +411,18 @@ def run(
         )
     if not os.path.isdir(workdir):
         raise HelperError(f"Folder does not exist: {workdir}")
+    started = time.monotonic()
+    ok = False
+    try:
+        out = _run(helper, exe, task, mode, workdir, config, cancelled, progress)
+        ok = True
+        return out
+    finally:
+        billing.record_helper(config, helper=helper.key, ok=ok, seconds=time.monotonic() - started)
+
+
+def _run(helper: Helper, exe: str, task: str, mode: str, workdir: str, config: Config,
+         cancelled: Callable[[], bool], progress: Callable[[str], None]) -> str:
     if mode != "work":
         task = f"{task}\n\n{LOOK_RULE}"
 

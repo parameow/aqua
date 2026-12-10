@@ -14,8 +14,11 @@ def friendly_error(e: BaseException, model: str) -> tuple[str, bool] | None:
     fatal means retrying is pointless until the user fixes something."""
     import anthropic
 
+    from .billing import LimitReached
     from .ollama import OllamaError
 
+    if isinstance(e, LimitReached):
+        return str(e), True
     if isinstance(e, OllamaError):
         return str(e), False
     if isinstance(e, anthropic.AuthenticationError):

@@ -789,3 +789,43 @@ def test_voice_messages(gw, tmp_path):
     adapter.sent.clear()
     bg.gateway.handle(Incoming("telegram", "9", "9", "Eve", "", [], voice=lambda: 1 / 0, voice_suffix=".ogg"))
     assert "allow code" in adapter.texts()[-1]
+
+
+def test_daily_summary_is_written_without_a_model_and_sent(gw):
+    import datetime as dt
+    import json as _json
+
+    from skein import billing
+    from skein.session import Session
+
+    bg, adapter, fake, events = gw
+    config = bg.config
+    s = Session(config)
+    s.title, s.messages = "Plan the garden", [{"role": "user", "content": "hi"}]
+    s.save()
+    config.monthly_limit = 10
+    billing.record_request(config, session_id=s.id, source="app", model="claude-haiku-5-5",
+                           usage={"input": 0, "output": 17_000_000})  # $8.50
+    billing.record_helper(config, helper="chatgpt", ok=False, seconds=30)
+    failed = bg.schedules.add("Morning news", "news please", "every day at 8am")
+    bg.schedules.update(failed["id"], last_run=dt.datetime.now().replace(microsecond=0).isoformat(),
+                        last_status="Failed: no internet")
+    bg.gateway.handle(msg("hello", user="7", chat="7", name="Robin"))  # a stranger asking in
+    adapter.sent.clear()
+
+    job = bg.schedules.add("", "", "every day at 9pm", deliver="telegram:42", kind="summary")
+    assert job["name"] == "Daily summary" and job["kind"] == "summary"
+    bg.run_job(job)
+
+    assert fake.requests == []  # no model was asked
+    [(chat, text)] = [(c, t) for c, t, *_ in adapter.sent]
+    assert chat == "42" and text.startswith("⏰ Daily summary")
+    assert "“Plan the garden”" in text and "1 ran, 1 failed" in text and "ChatGPT 1 job (1 failed)" in text
+    assert "$8.50 since yesterday" in text and "85% of your $10.00 limit" in text
+    assert "“Morning news” failed: no internet" in text and "Robin wants to talk to Skein on Telegram" in text
+    saved = bg.schedules.get(job["id"])
+    assert saved["last_status"] == "Done" and saved["runs"] == 1
+    chat_file = _json.loads((config.sessions_dir / f"{saved['last_session']}.json").read_text())
+    assert chat_file["source"] == "schedule" and chat_file["messages"][1]["content"][0]["text"].startswith("**Your day")
+    with pytest.raises(ValueError):
+        bg.schedules.add("x", "y", "every day at 9pm", kind="weird")

@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eceae3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161c1a" media="(prefers-color-scheme: dark)">
+<title>Skein: a personal AI agent that lives on your computer</title>
+<meta name="description" content="Skein is a free personal AI agent that runs on your own computer. It does the work, asks before it changes anything, remembers you and learns new skills. Use Claude or a free local model.">
+<link rel="canonical" href="https://parameow.github.io/skein/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Skein: a personal AI agent that lives on your computer">
+<meta property="og:description" content="Ask it to do things, and it does them. Runs on Windows, macOS and Linux, with Claude or a free local model.">
+<meta property="og:url" content="https://parameow.github.io/skein/">
+<meta property="og:image" content="https://parameow.github.io/skein/img/app.png">
+<meta property="og:image:alt" content="The Skein app tidying a Downloads folder">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="icon" href="logo-steel.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-512.png">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="./" aria-label="Skein home">
+      <img src="logo-steel.svg" alt="" width="28" height="28">
+      <span translate="no">Skein</span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <ul>
+        <li class="nav-opt"><a href="#features">Features</a></li>
+        <li class="nav-opt"><a href="#team">Team</a></li>
+        <li class="nav-opt"><a href="#install">Install</a></li>
+        <li class="nav-opt"><a href="#faq">FAQ</a></li>
+        <li>
+          <a class="gh-link" href="https://github.com/parameow/skein">
+            <svg viewBox="0 0 16 16" aria-hidden="true" class="gh-mark"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+            <span>GitHub</span>
+          </a>
+        </li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <h1 id="hero-title">A personal AI agent that lives on your&nbsp;computer.</h1>
+      <p class="lede">Ask it to do things, and it does them. Skein runs commands, sorts your files and searches the web. It remembers you between chats and gets better at what you ask for most.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="#install">Get Skein</a>
+        <a class="btn btn-quiet" href="https://github.com/parameow/skein">View on GitHub</a>
+      </div>
+      <p class="facts">Free <span aria-hidden="true">·</span> Windows, macOS and Linux <span aria-hidden="true">·</span> Claude or a free local model</p>
+    </div>
+
+    <figure class="wrap shot shot-hero">
+      <div class="frame">
+        <div class="frame-bar" aria-hidden="true">
+          <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          <span class="address">127.0.0.1:8642</span>
+        </div>
+        <picture>
+          <source srcset="img/app-light.png" media="(prefers-color-scheme: light)">
+          <img src="img/app.png" width="1920" height="1200" alt="The Skein app. Asked to tidy a Downloads folder, Skein lists the files, runs one command to sort them, and shows a table of the new Photos, Documents and Installers folders.">
+        </picture>
+      </div>
+      <figcaption>The app opens in your web browser and runs entirely on your computer. Nothing is put on the internet.</figcaption>
+    </figure>
+  </section>
+
+  <section id="features" class="section" aria-labelledby="features-title">
+    <div class="wrap">
+      <p class="eyebrow">What it does</p>
+      <h2 id="features-title">Does the work, not just the talking.</h2>
+      <ul class="features">
+        <li class="feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="m7 9.5 3 2.5-3 2.5M13 15h4"/></svg>
+          <h3>Gets things done</h3>
+          <p>It runs commands and changes files on your computer, and shows you each step as it goes.</p>
+        </li>
+        <li class="feature feature-attention">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+          <h3>Asks before it changes anything</h3>
+          <p>Allow, Always allow or Don't allow. Risky commands always come with a warning, and every file it changes gets an Undo button.</p>
+        </li>
+        <li class="feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>
+          <h3>Remembers you</h3>
+          <p>What you tell it is kept between chats: your name, how you like to work, your projects. You can read and edit all of it.</p>
+        </li>
+        <li class="feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h6a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H3V5Z"/><path d="M21 5h-6a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h7V5Z"/></svg>
+          <h3>Learns skills</h3>
+          <p>When a job takes real work to figure out, it writes the steps down as a skill and uses them next time.</p>
+        </li>
+        <li class="feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <h3>Runs on a schedule</h3>
+          <p>Ask in plain words: &ldquo;Every weekday at 8am, give me the weather and today's headlines.&rdquo;</p>
+        </li>
+        <li class="feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 17h-8l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5Z"/><path d="M8 10h8M8 13h5"/></svg>
+          <h3>Message it on Telegram or Discord</h3>
+          <p>Chat with Skein from your phone while your computer is on. You can even send it a voice note.</p>
+        </li>
+        <li class="feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg>
+          <h3>Claude, or fully local</h3>
+          <p>Use Claude with your own API key, or a free model that runs on your computer through Ollama.</p>
+        </li>
+        <li class="feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 21 8l-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg>
+          <h3>Your own model, Loom</h3>
+          <p>Mark the local model's best replies, and Skein trains a small model of your own on your graphics card. It never leaves your computer.</p>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="team" class="section section-alt" aria-labelledby="team-title">
+    <div class="wrap split">
+      <div class="split-text">
+        <p class="eyebrow">The team</p>
+        <h2 id="team-title">It leads a team of AI agents.</h2>
+        <p>Skein can hand jobs to the AI agents you already use. It plans the job, gives each helper its part, passes results between them and checks the outcome.</p>
+        <p>Helpers can work side by side. Ask Claude and ChatGPT to both review a file and they run at the same time, each with its own live card.</p>
+        <ul class="helpers">
+          <li><strong>Claude Code</strong> <span>with Claude Pro or Max</span></li>
+          <li><strong>Codex</strong> <span>with ChatGPT Plus or higher</span></li>
+          <li><strong>Gemini CLI</strong> <span>with a free Google account</span></li>
+          <li><strong>Antigravity</strong> <span>with a Google account</span></li>
+        </ul>
+        <p class="note">Each helper is the company's own official tool, signed in with your account and running on your computer. Skein asks you before any helper may change files.</p>
+      </div>
+      <figure class="shot split-media">
+        <div class="frame">
+          <img src="img/team.png" width="1920" height="1200" loading="lazy" alt="Skein asks Claude and ChatGPT to check a file for bugs. Each helper has its own card showing it is read-only and done, with its answer, and Skein then sums up where they agree.">
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="phone" class="section" aria-labelledby="phone-title">
+    <div class="wrap split split-phone">
+      <figure class="shot phone-media">
+        <div class="frame frame-phone">
+          <img src="img/phone.png" width="780" height="1328" loading="lazy" alt="Skein on a phone, showing the end of the Downloads chat with its table of folders and the message box.">
+        </div>
+      </figure>
+      <div class="split-text">
+        <p class="eyebrow">On your phone</p>
+        <h2 id="phone-title">Take it with you around the house.</h2>
+        <p>Open Skein in your phone's browser, or put it on your home screen so it opens like an app. Same chats, same memory, same Allow and Don't allow buttons.</p>
+        <ol class="steps">
+          <li>In Skein on your computer, open <strong>Connections</strong> and turn on <strong>Phone app</strong>.</li>
+          <li>With your phone on the same Wi-Fi, point its camera at the square on screen, or type the 6-digit code.</li>
+          <li>Tap <strong>Add to Home Screen</strong> to keep it as an app.</li>
+        </ol>
+        <p class="note">Each code lasts 10 minutes and works once, and you can remove a phone at any time. Your computer needs to be on, with Skein open. Away from home, the free Tailscale app connects them.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="install" class="section section-alt" aria-labelledby="install-title">
+    <div class="wrap">
+      <p class="eyebrow">Install</p>
+      <h2 id="install-title">Get Skein</h2>
+      <p class="section-lede">One line, pasted into a window. The installer asks how Skein should run: free on your computer with Ollama (the default), or with Claude using your Anthropic API key.</p>
+
+      <div class="installs">
+        <article class="install" aria-labelledby="os-win">
+          <h3 id="os-win">Windows</h3>
+          <p>Open PowerShell (press the Windows key, type <kbd>powershell</kbd>, press Enter), paste this line and press Enter:</p>
+          <div class="code"><pre><code>irm https://raw.githubusercontent.com/parameow/skein/main/install.ps1 | iex</code></pre></div>
+          <p>It installs Python if you don't have it, sets up Skein, puts a Skein shortcut on your desktop and in the Start menu, and opens the app.</p>
+        </article>
+
+        <article class="install" aria-labelledby="os-mac">
+          <h3 id="os-mac">macOS</h3>
+          <p>Open Terminal (press <kbd>Cmd</kbd>+<kbd>Space</kbd>, type <kbd>terminal</kbd>, press Enter), paste this line and press Enter:</p>
+          <div class="code"><pre><code>curl -fsSL https://raw.githubusercontent.com/parameow/skein/main/install.sh | bash</code></pre></div>
+          <p>It installs Python if you don't have it and puts a Skein app in your Applications folder. Opening it starts Skein in a small Terminal window (close that window to quit).</p>
+        </article>
+
+        <article class="install" aria-labelledby="os-linux">
+          <h3 id="os-linux">Linux</h3>
+          <p>You need Python 3.10 or newer. In a terminal:</p>
+          <div class="code"><pre><code>git clone https://github.com/parameow/skein &amp;&amp; cd skein
+python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -e .</code></pre></div>
+          <p>To use Claude, run <code>ant auth login</code> or set <code>ANTHROPIC_API_KEY</code>. To run free instead, install Ollama, run <code>ollama pull qwen3:8b</code> and start Skein with <code>skein --ollama</code>.</p>
+        </article>
+      </div>
+
+      <div class="after">
+        <p><strong>Then:</strong> double-click the Skein shortcut (on a Mac, open Skein from Applications), or run <code>skein ui</code>. The app opens in your browser at <code>127.0.0.1:8642</code>. Run the install line again any time to update.</p>
+        <p>Something not working? Run <code>skein doctor</code>, or open <strong>Settings</strong> and choose <strong>Check my setup</strong>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq" class="section" aria-labelledby="faq-title">
+    <div class="wrap faq-wrap">
+      <p class="eyebrow">Questions</p>
+      <h2 id="faq-title">Good to know</h2>
+      <div class="faq">
+        <details>
+          <summary>Is it free? What does it cost?</summary>
+          <p>Skein itself is free. With a local model through Ollama, everything runs on your computer and costs nothing. With Claude, you pay Anthropic for what you use with a pay-as-you-go API key, and the app keeps track of what you've spent. You can set a monthly limit: Skein warns you when you get close and stops before going over. Helpers such as Claude Code or Codex use your own subscriptions with those companies.</p>
+        </details>
+        <details>
+          <summary>Is my data private?</summary>
+          <p>Skein runs on your own computer, and your chats, memory and skills are kept there. The app only accepts connections from your own computer. What leaves is what you send to the model: with Claude, your messages go to Anthropic; with a local model, nothing leaves your computer. If you use Telegram, Discord or a helper, what you send them goes to those services too.</p>
+        </details>
+        <details>
+          <summary>Do I need a powerful computer?</summary>
+          <p>Not for Claude, which runs on Anthropic's computers. For a free local model, the installer picks one that fits your computer's memory, and a graphics card with 8&nbsp;GB or more helps a lot. Local models are free but much weaker than Claude at jobs with many steps. Training your own model, Loom, needs a graphics card.</p>
+        </details>
+        <details>
+          <summary>Which AI helpers can it work with?</summary>
+          <p>Claude Code, ChatGPT's Codex, Gemini CLI and Antigravity. Each one is the company's own tool, signed in with your own account. Open <strong>Team</strong> in the app to install, sign in and test each one.</p>
+        </details>
+        <details>
+          <summary>Can I use it on my phone?</summary>
+          <p>Yes. Turn on the phone app and pair your phone over your home Wi-Fi with a code, or message Skein from Telegram or Discord. Either way, your computer needs to be on with Skein running.</p>
+        </details>
+        <details>
+          <summary>Can I see the code?</summary>
+          <p>Yes. All of Skein's code is on <a href="https://github.com/parameow/skein">GitHub</a>, where you can read it, report problems and follow what changes.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-row">
+    <a class="brand brand-small" href="./" aria-label="Skein home">
+      <img src="logo-steel.svg" alt="" width="22" height="22">
+      <span translate="no">Skein</span>
+    </a>
+    <p>Code on <a href="https://github.com/parameow/skein">GitHub</a>. Logos are trademarks of their owners.</p>
+  </div>
+</footer>
+</body>
+</html>

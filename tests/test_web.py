@@ -1282,3 +1282,54 @@ def test_steps_running_side_by_side_keep_their_own_output():
     ui.tool_result("delegate", "a done", False)
     results = [kw for kind, kw in events if kind == "tool_result"]
     assert [r["id"] for r in results] == ["b", "a"] and all(r["elapsed"] >= 0.25 for r in results)
+
+
+def test_billing_page_and_monthly_limit(web):
+    from skein import billing
+
+    client, app, _ = web
+    billing.record_request(app.config, session_id=app.agent.session.id, source="app",
+                           model="claude-sonnet-5-5", usage={"input": 1_000_000, "output": 0})
+    app.agent.session.title = "Groceries"
+    billing.record_helper(app.config, helper="gemini", ok=True, seconds=120)
+    status, b = client.json("GET", "/api/billing")
+    assert status == 200 and b["today"] == 2 and b["month"] == 2 and b["limit"] == 0
+    assert b["chats"][0]["label"] == "Groceries" and b["models"][0]["label"] == "Sonnet 5.5"
+    assert b["helpers"][0]["helper"] == "gemini" and len(b["days"]) == 30
+
+    assert client.json("POST", "/api/settings", {"monthly_limit": 25})[0] == 200
+    assert app.config.monthly_limit == 25
+    assert json.loads((app.config.home / "config.json").read_text())["monthly_limit"] == 25
+    assert client.json("GET", "/api/state")[1]["config"]["monthly_limit"] == 25
+    for bad in (-1, "20", True, 10**9):
+        assert client.json("POST", "/api/settings", {"monthly_limit": bad})[0] == 400
+    assert client.json("POST", "/api/settings", {"monthly_limit": 0})[0] == 200
+    assert app.config.monthly_limit == 0
+
+
+def test_edit_an_earlier_message(config, workdir):
+    replies = [[chunk("Paris."), final()], [chunk("Berlin."), final()], [chunk("Madrid."), final()]]
+    with running_app(config, workdir, replies) as (client, app, _):
+        client.json("POST", "/api/chat", {"text": "Capital of France?"})
+        client.wait_for(lambda s: not s["running"] and len(s["items"]) == 2)
+        client.json("POST", "/api/chat", {"text": "And Germany?"})
+        state = client.wait_for(lambda s: not s["running"] and len(s["items"]) == 4)
+        first = state["items"][0]
+        assert first["kind"] == "user" and first["msg"] == 0
+        for bad in (1, 99, -1, True, "0"):  # a reply, out of range, not a number
+            assert client.json("POST", "/api/retry", {"text": "x", "index": bad})[0] == 400
+        assert client.json("POST", "/api/retry", {"text": "Capital of Spain?", "index": 0})[0] == 200
+        state = client.wait_for(lambda s: not s["running"] and s["items"][-1]["text"] == "Madrid.")
+        assert [i["text"] for i in state["items"]] == ["Capital of Spain?", "Madrid."]
+
+
+def test_archived_chats_and_projects_are_kept_and_forgotten(web):
+    client, app, _ = web
+    s = _save_session(app, "20260101-000000-aaaaaa", "Old")
+    status, r = client.json("POST", "/api/ui", {"archived": [s.id, "x"], "projects": {s.id: "House move", "x": "Work"}})
+    assert status == 200 and r["ui"]["projects"][s.id] == "House move"
+    assert client.json("POST", "/api/ui", {"archived": {"a": 1}})[0] == 400
+    assert client.json("POST", "/api/ui", {"projects": ["a"]})[0] == 400
+    client.json("POST", "/api/session/delete", {"id": s.id})
+    ui = client.json("GET", "/api/state")[1]["ui"]
+    assert ui["archived"] == ["x"] and ui["projects"] == {"x": "Work"}

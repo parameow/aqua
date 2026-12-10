@@ -10,7 +10,7 @@
   const ALT = IS_MAC ? "⌥" : "Alt";
   // Pins, tabs, drafts and recent folders are also kept in ~/.skein/ui-state.json, so they
   // survive another port or browser. The rest (theme, widths) belongs to this browser.
-  const SYNCED = { "skein-pins": "pins", "skein-tabs": "tabs", "skein-drafts": "drafts", "skein-recent-folders": "recent_folders" };
+  const SYNCED = { "skein-pins": "pins", "skein-tabs": "tabs", "skein-drafts": "drafts", "skein-recent-folders": "recent_folders", "skein-archived": "archived", "skein-projects": "projects" };
   const syncQueue = {};
   let syncTimer = 0, syncReady = false;
   const store = {
@@ -59,6 +59,7 @@
     bolt: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
     back: '<path d="M15 6l-6 6 6 6"/>',
     chev: '<path d="m9 6 6 6-6 6"/>',
+    archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4"/>',
     chevDown: '<path d="m6 9 6 6 6-6"/>',
     sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
     team: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.5 14.3c2.6-.4 4.4 1.2 5 4.2"/>',
@@ -78,6 +79,7 @@
     moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
     monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
     cube: '<path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>',
+    coin: '<circle cx="12" cy="12" r="9"/><path d="M14.6 9.4c-.4-.9-1.4-1.4-2.6-1.4-1.5 0-2.6.8-2.6 2s1.1 1.7 2.6 2 2.6.8 2.6 2-1.1 2-2.6 2c-1.3 0-2.3-.6-2.7-1.5M12 6.5V8m0 8v1.5"/>',
     keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
     sidebar: '<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/>',
     up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
@@ -328,7 +330,7 @@
     if (running && item.live) body = `<div class="tool-body">${liveBlock(item)}</div>`;
     if (item.output) {
       body = item.status === "error"
-        ? `<div class="tool-body">${outputBlock(item, "What went wrong")}</div>`
+        ? `<div class="tool-body">${outputBlock(item, "What went wrong")}${S.running ? "" : `<div class="actions"><button class="btn small" type="button" data-helper-again="${esc(m.helper || "")}" data-task="${esc(m.task || "")}">${icon("retry")}Ask ${esc(m.helper_name || h.name)} again</button></div>`}</div>`
         : `<div class="tool-body"><div class="tb-head"><span>${esc(m.helper_name || h.name)}'s answer</span><button class="copy" type="button" data-copy-out>${icon("copy")}<span>Copy</span></button></div><div class="answer md">${md(item.output)}</div></div>`;
     }
     const open = isOpen(item._key, item.status === "done" || (running && !!item.live));
@@ -539,11 +541,12 @@
       if (it.kind === "user") {
         if (i === editing) {
           add("u" + i, `<div class="msg-user" data-idx="${i}"><div class="edit-box"><textarea id="editBox" aria-label="Edit your message">${esc(it.text)}</textarea>
+            ${i !== lastUser ? '<p class="fine">Everything after this message is replaced by the new reply. Changes already made to files stay (undo them from their steps first if you need to).</p>' : ""}
             <div class="actions"><button class="btn ghost small" type="button" data-act="edit-cancel">Cancel</button><button class="btn primary small" type="button" data-act="edit-send">Send</button></div></div></div>`);
           return;
         }
-        const canEdit = i === lastUser && !S.running && !it.images;
-        add("u" + i, `<div class="msg-user" data-idx="${i}">${picsHTML(it)}<div class="bubble">${esc(it.text)}</div>
+        const canEdit = !S.running && !it.images && !it.optimistic && (i === lastUser || it.msg != null);
+        add("u" + i, `<div class="msg-user" data-idx="${i}">${picsHTML(it)}<div class="bubble">${bubbleHTML(it.text)}</div>
           <div class="msg-actions">${it.text ? `<button class="act" type="button" data-act="copy-msg" data-idx="${i}">${icon("copy")}<span>Copy</span></button>` : ""}${canEdit ? `<button class="act" type="button" data-act="edit">${icon("edit")}<span>Edit</span></button>` : ""}</div></div>`);
       } else if (it.kind === "assistant") {
         const live = it.live;
@@ -655,6 +658,45 @@
     renderSessions();
     if (thread.querySelector(".welcome")) renderThread();
   }
+  // Archived chats leave the list (they're still found by search); projects group chats
+  // under a name of your choosing. Both are kept in ~/.skein/ui-state.json too.
+  let archived = store.get("skein-archived", []);
+  let projects = store.get("skein-projects", {});
+  let showArchived = false;
+  const folded = new Set(store.get("skein-folded-projects", []));
+  const isArchived = (id) => archived.includes(id);
+  function setArchived(id, on) {
+    archived = on ? [...archived.filter((x) => x !== id), id] : archived.filter((x) => x !== id);
+    store.set("skein-archived", archived);
+    if (on && isPinned(id)) togglePin(id);
+    renderSessions();
+    toast(on ? "Chat archived. Find it under Archived at the bottom of the list." : "Chat back in the list.");
+  }
+  function setProject(id, name) {
+    projects = { ...projects };
+    if (name) projects[id] = name.slice(0, 60); else delete projects[id];
+    store.set("skein-projects", projects);
+    renderSessions();
+  }
+  const projectNames = () => [...new Set(Object.values(projects))].sort((a, b) => a.localeCompare(b));
+  function askProjectName() {
+    return new Promise((resolve) => {
+      let done = false;
+      const el = openModal({
+        title: "New project",
+        body: `<form class="modal-body" id="projForm"><label class="lbl">Name<input class="field" id="projName" maxlength="60" placeholder="e.g. House move" autofocus></label><p class="fine">Chats in a project are grouped together in the list.</p></form>`,
+        foot: `<button class="btn ghost" type="button" data-no>Cancel</button><button class="btn primary" type="submit" form="projForm">Create</button>`,
+        onClose: () => { if (!done) resolve(""); },
+      });
+      el.querySelector("[data-no]").addEventListener("click", () => closeModal());
+      el.querySelector("#projForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const v = el.querySelector("#projName").value.trim();
+        if (!v) return;
+        done = true; closeModal(); resolve(v);
+      });
+    });
+  }
   let renaming = null;
   const SOURCES = { telegram: ["send", "From Telegram"], discord: ["discord", "From Discord"], schedule: ["clock", "Scheduled task"] };
   function sessionRow(s, q, group) {
@@ -699,12 +741,32 @@
       $("sessions").innerHTML = more || `<p class="sessions-empty">${q ? "No chats match." : "Your chats will appear here."}</p>`;
       return;
     }
+    // While searching, archived chats show too; otherwise they wait under "Archived".
+    const hidden = q ? [] : list.filter((x) => isArchived(x.id));
+    if (!q) list = list.filter((x) => !isArchived(x.id));
     const pinned = pins.map((id) => list.find((s) => s.id === id)).filter(Boolean);
     let html = "", group = null;
-    for (const s of [...pinned, ...list.filter((x) => !isPinned(x.id))]) {
-      const g = isPinned(s.id) ? "Pinned" : dayGroup(s.updated || 0);
+    for (const s of pinned) {
+      if (group !== "Pinned") { html += `<p class="group-label">Pinned</p>`; group = "Pinned"; }
+      html += sessionRow(s, q, "Pinned");
+    }
+    const rest = list.filter((x) => !isPinned(x.id));
+    for (const name of projectNames()) {
+      const inside = rest.filter((x) => projects[x.id] === name);
+      if (!inside.length) continue;
+      const shut = folded.has(name) && !q;
+      html += `<button class="group-label project${shut ? " shut" : ""}" type="button" data-fold="${esc(name)}" aria-expanded="${!shut}">${icon("folder")}<span>${esc(name)}</span><span class="count">${inside.length}</span>${icon("chev").replace("<svg", '<svg class="chev"')}</button>`;
+      if (!shut) html += inside.map((s) => sessionRow(s, q, name)).join("");
+    }
+    group = null;
+    for (const s of rest.filter((x) => !projects[x.id] || !projectNames().includes(projects[x.id]))) {
+      const g = dayGroup(s.updated || 0);
       if (g !== group) { html += `<p class="group-label">${g}</p>`; group = g; }
       html += sessionRow(s, q, g);
+    }
+    if (hidden.length) {
+      html += `<button class="group-label project archived${showArchived ? "" : " shut"}" type="button" data-show-archived aria-expanded="${showArchived}">${icon("archive")}<span>Archived</span><span class="count">${hidden.length}</span>${icon("chev").replace("<svg", '<svg class="chev"')}</button>`;
+      if (showArchived) html += hidden.map((s) => sessionRow(s, q, "Archived")).join("");
     }
     if (q) html += foundHTML(q, new Set(list.map((x) => x.id)));
     $("sessions").innerHTML = html;
@@ -872,6 +934,8 @@
       else { const local = store.get(k, undefined); if (local !== undefined) push[key] = local; }
     }
     pins = store.get("skein-pins", []);
+    archived = store.get("skein-archived", []);
+    projects = store.get("skein-projects", {});
     tabs = store.get("skein-tabs", []);
     const d = store.get("skein-drafts", {});
     for (const k of Object.keys(drafts)) delete drafts[k];
@@ -964,12 +1028,19 @@
         it.live = "";
         if (ev.id) it.id = ev.id;
         if (ev.undo) it.undo = ev.undo;
+        if (it.name === "delegate" && document.hidden) {
+          const who = (it.meta && it.meta.helper_name) || "A helper";
+          notify(ev.is_error ? `${who} couldn't finish` : `${who} finished`, String((it.meta && it.meta.task) || "").slice(0, 140));
+        }
       }
       renderThread();
       toBottom();
     },
     web(ev) { endLive(); S.items.push({ kind: "web", name: ev.name, summary: ev.summary }); renderThread(); toBottom(); },
-    notice(ev) { endLive(); pushNote({ kind: "notice", message: ev.message }); renderThread(); toBottom(); },
+    notice(ev) {
+      endLive(); pushNote({ kind: "notice", message: ev.message }); renderThread(); toBottom();
+      if (/^Heads up: you've used/.test(ev.message)) notify("Spending limit", ev.message);
+    },
     approval(ev) {
       endLive();
       S.approvals = (S.approvals || []).filter((a) => a.id !== ev.id).concat([{ id: ev.id, description: ev.description }]);
@@ -1121,9 +1192,23 @@
   let histIdx = -1;
 
   function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 240) + "px"; }
-  function updateSend() { $("send").disabled = !input.value.trim() && !attachments.length; }
+  function updateSend() { $("send").disabled = (!input.value.trim() && !attachments.length) || attachments.some((a) => a.reading); }
   const pictures = () => attachments.filter((a) => a.image);
 
+  // Attached files travel inside the message as "name:" and a fenced block (see composeMessage);
+  // in the bubble each one folds into a line you can open.
+  function bubbleHTML(text) {
+    const re = /(^|\n)([^\n`]{1,200}):\n(`{3,})[\w-]*\n([\s\S]*?)\n\3(?=\n|$)/g;
+    let out = "", last = 0, m;
+    while ((m = re.exec(text))) {
+      out += esc(text.slice(last, m.index + m[1].length).replace(/\n+$/, ""));
+      const lines = m[4].split("\n").length;
+      out += `<details class="att"><summary>${icon("file")}<span>${esc(m[2])}</span><small>${lines.toLocaleString()} ${lines === 1 ? "line" : "lines"}</small></summary><pre>${esc(m[4])}</pre></details>`;
+      last = re.lastIndex;
+      while (text[last] === "\n") last++;
+    }
+    return out + esc(text.slice(last));
+  }
   function fenceFor(text) {
     const longest = Math.max(2, ...(text.match(/`+/g) || []).map((s) => s.length));
     return "`".repeat(longest + 1);
@@ -1131,8 +1216,8 @@
   function composeMessage() {
     let text = input.value.trim();
     for (const a of attachments) {
-      if (a.image) continue;
-      const ext = (a.name.match(/\.([\w]+)$/) || [, ""])[1].toLowerCase();
+      if (a.image || a.reading) continue;
+      const ext = DOC_EXT.test(a.name) ? "" : (a.name.match(/\.([\w]+)$/) || [, ""])[1].toLowerCase();
       const f = fenceFor(a.text);
       text += `${text ? "\n\n" : ""}${a.name}:\n${f}${ext}\n${a.text.replace(/\n$/, "")}\n${f}`;
     }
@@ -1206,6 +1291,7 @@
   }
 
   async function send(text) {
+    if (text === undefined && attachments.some((x) => x.reading)) { toast("Still reading the document. It'll be ready in a moment."); return; }
     if (!S) return;  // not connected yet (or opened without its link)
     const pics = text === undefined ? pictures() : [];
     text = expandQuick((text ?? composeMessage()).trim());
@@ -1246,9 +1332,9 @@
     }
   }
 
-  async function retry(text) {
+  async function retry(text, at) {
     if (!S || S.running) return;
-    const idx = lastIndex(S.items, (it) => it.kind === "user");
+    const idx = at ?? lastIndex(S.items, (it) => it.kind === "user");
     if (idx < 0) { toast("There's nothing to retry yet."); return; }
     const newText = text === undefined ? S.items[idx].text : text.trim();
     if (!newText) return;
@@ -1261,7 +1347,9 @@
     renderThread();
     toBottom(true);
     try {
-      await api("/api/retry", text === undefined ? {} : { text: newText });
+      const body = text === undefined ? {} : { text: newText };
+      if (at != null && at !== lastIndex(saved, (it) => it.kind === "user")) body.index = saved[at].msg;
+      await api("/api/retry", body);
     } catch (e) {
       S.items = saved;
       S.running = false;
@@ -1436,9 +1524,25 @@
     updateSend();
   }
   const readAsDataURL = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+  const DOC_EXT = /\.(pdf|docx|xlsx|xlsm|pptx|odt|ods|odp)$/i;
   async function addFiles(files) {
     const skipped = [];
     for (const f of files) {
+      if (DOC_EXT.test(f.name || "")) {
+        if (f.size > 20e6) { skipped.push(`${f.name} (over 20 MB)`); continue; }
+        const chip = { name: f.name, text: "", label: `Reading ${f.name}…`, reading: true };
+        attachments.push(chip);
+        renderAttachments();
+        try {
+          const url = await readAsDataURL(f);
+          const r = await api("/api/extract", { name: f.name, data: url.slice(url.indexOf(",") + 1) });
+          Object.assign(chip, { text: r.text, label: f.name, reading: false });
+        } catch (e) {
+          attachments.splice(attachments.indexOf(chip), 1);
+          toast(e.message, 7000);
+        }
+        continue;
+      }
       if (IMAGE_TYPES.includes(f.type)) {
         if (f.size > 5e6 || pictures().length >= 8) { skipped.push(f.name || "picture"); continue; }
         try {
@@ -1458,7 +1562,7 @@
     }
     renderAttachments();
     input.focus();
-    if (skipped.length) toast(`Couldn't add ${skipped.join(", ")}. You can add text files up to 200 KB and pictures (PNG, JPEG, GIF, WebP) up to 5 MB, 8 at a time. For anything else, tell ${BRAND.name} where the file is.`, 6000);
+    if (skipped.length) toast(`Couldn't add ${skipped.join(", ")}. You can add text files up to 200 KB, documents (PDF, Word, Excel, PowerPoint, OpenDocument) up to 20 MB, and pictures (PNG, JPEG, GIF, WebP) up to 5 MB, 8 at a time. For anything else, tell ${BRAND.name} where the file is.`, 6000);
   }
   $("attachments").addEventListener("click", (e) => {
     const b = e.target.closest("[data-unattach]");
@@ -1580,18 +1684,26 @@
       copyText(it ? it.meta.diff.join("\n") : "", cd);
       return;
     }
+    const again = t.closest("[data-helper-again]");
+    if (again) {
+      if (S.running) return;
+      input.value = `@${again.dataset.helperAgain} That didn't work. Please try it again: ${again.dataset.task}`;
+      autosize(); updateSend();
+      send();
+      return;
+    }
     const act = t.closest("[data-act]");
     if (!act) return;
     const a = act.dataset.act;
     if (a === "copy-msg") copyText(S.items[+act.dataset.idx].text, act);
     else if (a === "retry") retry();
-    else if (a === "edit") { editing = lastIndex(S.items, (it) => it.kind === "user"); renderThread(); }
+    else if (a === "edit") { const at = Number(act.closest("[data-idx]")?.dataset.idx); editing = Number.isInteger(at) ? at : lastIndex(S.items, (it) => it.kind === "user"); renderThread(); $("editBox")?.focus(); }
     else if (a === "edit-cancel") { editing = -1; renderThread(); }
-    else if (a === "edit-send") retry($("editBox").value);
+    else if (a === "edit-send") retry($("editBox").value, editing);
   });
   thread.addEventListener("keydown", (e) => {
     if (e.target.id !== "editBox") return;
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); retry(e.target.value); }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); retry(e.target.value, editing); }
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); editing = -1; renderThread(); input.focus(); }
   });
   function findTool(key) { return (S.items || []).find((it) => it._key === key); }
@@ -1840,15 +1952,33 @@
     if (e.key === "Enter") { const first = $("sessions").querySelector("[data-session]"); if (first) openSession(first.dataset.session); }
   });
   $("sessions").addEventListener("click", (e) => {
+    const fold = e.target.closest("[data-fold]");
+    if (fold) {
+      const name = fold.dataset.fold;
+      if (folded.has(name)) folded.delete(name); else folded.add(name);
+      store.set("skein-folded-projects", [...folded]);
+      renderSessions();
+      return;
+    }
+    if (e.target.closest("[data-show-archived]")) { showArchived = !showArchived; renderSessions(); return; }
     const more = e.target.closest("[data-more]");
     if (more) {
       const id = more.dataset.more;
+      const inProject = projects[id];
+      const moveTo = projectNames().filter((n) => n !== inProject).map((n) => `<button class="menu-item" type="button" data-a="project" data-name="${esc(n)}">${icon("folder")}Move to ${esc(n)}</button>`).join("");
       openMenu(more, `<button class="menu-item" type="button" data-a="pin">${icon("pin")}${isPinned(id) ? "Unpin" : "Pin to top"}</button>
         <button class="menu-item" type="button" data-a="rename">${icon("edit")}Rename</button>
+        ${moveTo}<button class="menu-item" type="button" data-a="new-project">${icon("folder")}${projectNames().length ? "New project…" : "Add to a project…"}</button>
+        ${inProject ? `<button class="menu-item" type="button" data-a="unproject">${icon("x")}Take out of ${esc(inProject)}</button>` : ""}
+        <button class="menu-item" type="button" data-a="archive">${icon("archive")}${isArchived(id) ? "Unarchive" : "Archive"}</button>
         <button class="menu-item" type="button" data-a="export">${icon("download")}Export as Markdown</button><hr>
         <button class="menu-item danger" type="button" data-a="delete">${icon("trash")}Delete</button>`, (b) => {
         if (b.dataset.a === "pin") togglePin(id);
         else if (b.dataset.a === "rename") startRename(id);
+        else if (b.dataset.a === "project") setProject(id, b.dataset.name);
+        else if (b.dataset.a === "new-project") askProjectName().then((name) => { if (name) setProject(id, name); });
+        else if (b.dataset.a === "unproject") setProject(id, "");
+        else if (b.dataset.a === "archive") setArchived(id, !isArchived(id));
         else if (b.dataset.a === "export") exportChat(id);
         else deleteSession(id);
       });
@@ -1989,6 +2119,7 @@
     ["memory", "bulb", "Memory", `What ${BRAND.name} remembers about you`],
     ["skills", "book", "Skills", "Ways of doing things it has learned"],
     ["model", "cube", "Your own model", "Train a model on answers you liked"],
+    ["billing", "coin", "Billing", "What Claude has cost you, and a monthly limit"],
   ];
   $("moreBtn").addEventListener("click", (e) => {
     if (menu?.anchor === e.currentTarget) { closeMenu(); return; }
@@ -2075,7 +2206,8 @@
       <span class="total">Tokens sent</span><span class="total">${(u.input || 0).toLocaleString()}</span>
       ${row("Tokens written", u.output)}${row("Read from cache", u.cache_read)}${row("Written to cache", u.cache_write)}
       ${cost != null ? `<span class="total"><strong>Estimated cost</strong></span><span class="total"><strong>${fmtCost(cost)}</strong></span>` : ""}</div>
-      <p class="fine" style="padding:0 12px 8px;max-width:300px">${S.config.provider === "ollama" ? "Runs on this computer, so it's free. When the context is nearly full, start a new chat or raise the context size in Settings." : "Counted since this chat was opened, at list prices. Your bill is the final word."}</p>`, () => {}, { alignRight: true });
+      <p class="fine" style="padding:0 12px 8px;max-width:300px">${S.config.provider === "ollama" ? "Runs on this computer, so it's free. When the context is nearly full, start a new chat or raise the context size in Settings." : "Counted since this chat was opened, at list prices. Your bill is the final word."}</p>
+      <button class="menu-item" type="button" data-open="billing">${icon("coin")}<span class="mi-main">Billing<small>All your spending and a monthly limit</small></span></button>`, (b) => openPanel(b.dataset.open), { alignRight: true });
   });
 
   // =====================================================================
@@ -2403,7 +2535,7 @@
     markRail();
     if (was) (document.querySelector(`.rail [data-panel="${was}"]`) || $("moreBtn")).focus({ preventScroll: true });
   }
-  const PANEL_TABS = { team: ["team", "Team"], memory: ["bulb", "Memory"], skills: ["book", "Skills"], scheduled: ["clock", "Scheduled"], connections: ["plug", "Connections"], model: ["cube", "Your model"], settings: ["sliders", "Settings"] };
+  const PANEL_TABS = { team: ["team", "Team"], memory: ["bulb", "Memory"], skills: ["book", "Skills"], scheduled: ["clock", "Scheduled"], connections: ["plug", "Connections"], model: ["cube", "Your model"], billing: ["coin", "Billing"], settings: ["sliders", "Settings"] };
   document.querySelectorAll("[data-panel]").forEach((b) => b.addEventListener("click", () => (panel === b.dataset.panel ? closePanel() : openPanel(b.dataset.panel))));
   $("panelClose").addEventListener("click", closePanel);
   $("panelTabClose").addEventListener("click", (e) => { e.stopPropagation(); closePanel(); });
@@ -2688,6 +2820,94 @@
       <p class="fine">Qwen is made by Alibaba and shared under the Apache 2.0 licence, so the trained model is yours to keep and use. On another computer, run <code>skein model train</code>.</p>`;
     paintModelLog();
   }
+  // ---- billing ----
+  let billState = null;
+  const money = (d) => (d >= 100 ? `$${Math.round(d).toLocaleString()}` : `$${(d || 0).toFixed(2)}`);
+  const dayLabel = (iso, opts) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, opts);
+  async function billingBody(body) {
+    if (!billState) body.innerHTML = '<p class="empty">Adding it up…</p>';
+    try { billState = await api("/api/billing"); } catch (e) { body.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    if (panel !== "billing") return;
+    const b = billState, limit = b.limit, used = limit ? b.month / limit : 0;
+    const local = S.config.provider === "ollama";
+    const tile = (label, value, note = "") => `<div class="bill-tile"><span>${label}</span><strong>${money(value)}</strong>${note ? `<small>${note}</small>` : ""}</div>`;
+    const rows = (list, label) => {
+      if (!list.length) return "";
+      const top = Math.max(...list.map((r) => r.cost), 0.0001);
+      return `<h3 class="bill-h">${label}</h3><ul class="bill-rows">${list.map((r) => `<li><span class="bl">${esc(r.label)}</span><span class="bv">${money(r.cost)}</span><span class="bar" aria-hidden="true"><i style="width:${Math.max(1, (r.cost / top) * 100)}%"></i></span></li>`).join("")}</ul>`;
+    };
+    const helperRows = b.helpers.length ? `<h3 class="bill-h">Helper jobs this month</h3><ul class="bill-rows helpers">${b.helpers.map((h) => {
+      const info = helperInfo(h.helper);
+      return `<li class="who-${esc(h.helper)}"><span class="bl"><span class="who">${helperMark(info)}</span>${esc(info.name)}</span><span class="bv">${h.jobs} ${h.jobs === 1 ? "job" : "jobs"}${h.failed ? ` · ${h.failed} failed` : ""}</span><small>${Math.round(h.seconds / 60)} min of work, billed to your own ${esc(info.maker)} account</small></li>`;
+    }).join("")}</ul>` : "";
+    const models = b.models;
+    body.innerHTML = `<p class="sub">What Claude has cost you, worked out from Anthropic's list prices. ${local ? "You're using a free local model right now, so new chats cost nothing." : "Local models are free."} Helpers like Claude Code and Codex bill your own subscriptions, so they're counted here but not priced.</p>
+      <div class="bill-tiles">${tile("Today", b.today)}${tile("This week", b.week)}${tile(`In ${esc(b.month_name)}`, b.month, b.forecast > b.month ? `On pace for ${money(b.forecast)}` : "")}${tile("All time", b.all)}</div>
+      <section class="helper bill-limit${limit && used >= b.warn_at ? " near" : ""}">
+        <div class="helper-head"><span class="hn"><strong>Monthly limit</strong><span class="maker">${limit ? `${money(b.month)} of ${money(limit)} used in ${esc(b.month_name)}. ${used >= 1 ? `${esc(BRAND.name)} has stopped asking Claude until next month or until you raise the limit.` : `${esc(BRAND.name)} warns you at ${Math.round(b.warn_at * 100)}% and stops before going over.`}` : `No limit set. Set one and ${esc(BRAND.name)} warns you at ${Math.round(b.warn_at * 100)}% and stops before a request would go over, which matters most for scheduled tasks that run while you're away.`}</span></span></div>
+        ${limit ? `<div class="meter${used >= b.warn_at ? " full" : ""}" role="progressbar" aria-label="Monthly limit used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(used * 100))}"><i style="width:${Math.min(100, used * 100)}%"></i></div>` : ""}
+        <form class="bill-form" id="billForm"><label class="lbl">Limit per month, in US dollars<span class="money-field"><span aria-hidden="true">$</span><input class="field" id="billLimit" type="number" min="0" max="100000" step="1" inputmode="decimal" value="${limit || ""}" placeholder="No limit"></span></label><button class="btn small primary" type="submit">Save</button>${limit ? '<button class="btn small ghost" type="button" data-bill-clear>Remove limit</button>' : ""}</form>
+      </section>
+      ${billChart(b.days)}
+      ${rows(b.chats, `Chats that cost the most in ${esc(b.month_name)}`)}
+      ${b.sources.length > 1 ? rows(b.sources, "Where it was spent") : ""}
+      ${models.length > 1 ? rows(models, "By model") : ""}
+      ${helperRows}
+      <p class="fine">These are estimates; your Anthropic bill is the final word. To add credit, see invoices or set a limit on the account itself, open <a href="https://console.anthropic.com/settings/billing" target="_blank" rel="noopener noreferrer">Billing in the Anthropic Console</a>.</p>`;
+  }
+  // Spending per day as thin bars, one per day, with a tooltip on each; a table view for screen readers.
+  function billChart(days) {
+    const W = 600, H = 150, top = 14, base = H - 22, n = days.length;
+    const max = Math.max(...days.map((d) => d.cost), 0);
+    if (!max) return `<h3 class="bill-h">Spending per day, last ${n} days</h3><p class="empty small">Nothing spent in the last ${n} days.</p>`;
+    const step = W / n, bw = Math.max(3, step - 2);
+    const nice = (v) => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 2.5, 5, 10].map((m) => m * p).find((x) => x >= v); };
+    const ceil = nice(max), y = (v) => base - (v / ceil) * (base - top);
+    const bars = days.map((d, i) => {
+      const h = Math.max(d.cost > 0 ? 2 : 0, base - y(d.cost)), x = i * step + (step - bw) / 2;
+      const label = `${dayLabel(d.day, { weekday: "short", day: "numeric", month: "short" })}: ${d.cost ? money(d.cost) : "nothing spent"}`;
+      return `<g class="bill-day" data-tip="${esc(label)}"><rect class="hit" x="${i * step}" y="${top}" width="${step}" height="${base - top}"/>${h ? `<path class="mark" d="M${x},${base}V${base - h + Math.min(4, h)}q0,-${Math.min(4, h)} ${Math.min(4, bw / 2)},-${Math.min(4, h)}H${x + bw - Math.min(4, bw / 2)}q${Math.min(4, bw / 2)},0 ${Math.min(4, bw / 2)},${Math.min(4, h)}V${base}Z"/>` : ""}<title>${esc(label)}</title></g>`;
+    }).join("");
+    const first = days[0].day, last = days[n - 1].day;
+    return `<h3 class="bill-h">Spending per day, last ${n} days</h3>
+      <div class="bill-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Spending per day for the last ${n} days. Highest day ${money(max)}.">
+        <line class="grid" x1="0" x2="${W}" y1="${y(ceil)}" y2="${y(ceil)}"/><text class="tick" x="0" y="${y(ceil) - 4}">${money(ceil)}</text>
+        <line class="axis" x1="0" x2="${W}" y1="${base}" y2="${base}"/>
+        ${bars}
+        <text class="tick" x="0" y="${H - 6}">${esc(dayLabel(first, { day: "numeric", month: "short" }))}</text><text class="tick end" x="${W}" y="${H - 6}">${esc(dayLabel(last, { day: "numeric", month: "short" }))}</text>
+      </svg><div class="bill-tip" id="billTip" hidden></div></div>
+      <details class="bill-table"><summary>Show as a table</summary><table><thead><tr><th>Day</th><th>Spent</th></tr></thead><tbody>${days.filter((d) => d.cost > 0).reverse().map((d) => `<tr><td>${esc(dayLabel(d.day, { weekday: "short", day: "numeric", month: "short" }))}</td><td>${money(d.cost)}</td></tr>`).join("")}</tbody></table></details>`;
+  }
+  $("panelBody").addEventListener("pointerover", (e) => {
+    const g = e.target.closest?.(".bill-day"), tip = $("billTip");
+    if (!tip) return;
+    document.querySelectorAll(".bill-day.on").forEach((x) => x.classList.remove("on"));
+    if (!g) { tip.hidden = true; return; }
+    g.classList.add("on");
+    const box = g.querySelector(".hit").getBoundingClientRect(), wrap = tip.parentElement.getBoundingClientRect();
+    tip.textContent = g.dataset.tip;
+    tip.hidden = false;
+    const left = Math.min(Math.max(0, box.left - wrap.left + box.width / 2 - tip.offsetWidth / 2), wrap.width - tip.offsetWidth);
+    tip.style.left = `${left}px`;
+  });
+  $("panelBody").addEventListener("pointerleave", () => { const tip = $("billTip"); if (tip) tip.hidden = true; document.querySelectorAll(".bill-day.on").forEach((x) => x.classList.remove("on")); });
+  async function saveLimit(value) {
+    try {
+      await api("/api/settings", { monthly_limit: value });
+      await refresh();
+      toast(value ? `Monthly limit set to ${money(value)}.` : "Monthly limit removed.");
+      renderPanel();
+    } catch (err) { toast(err.message, 6000); }
+  }
+  $("panelBody").addEventListener("submit", (e) => {
+    if (e.target.id !== "billForm") return;
+    e.preventDefault();
+    const raw = $("billLimit").value.trim();
+    const value = raw === "" ? 0 : Number(raw);
+    if (!Number.isFinite(value) || value < 0) { toast("Enter an amount in dollars, like 20."); return; }
+    saveLimit(Math.round(value * 100) / 100);
+  });
+
   // What would stop training here (disk, driver, Ollama…), checked before anything downloads.
   function readyList(checks) {
     const shown = (checks || []).filter((c) => c.name !== "Lessons");
@@ -2752,10 +2972,11 @@
     const platform = (e.deliver || "app").split(":")[0];
     if (!targets.some((t) => t.value === platform)) targets.push({ value: platform, label: platform === "app" ? "The app" : platform[0].toUpperCase() + platform.slice(1) });
     return `<button class="back" type="button" data-sched-back>${icon("back")} All scheduled tasks</button>
-      <h3>${e.id ? "Edit scheduled task" : "New scheduled task"}</h3>
+      <h3>${e.kind === "summary" ? (e.id ? "Edit the daily summary" : "Daily summary") : e.id ? "Edit scheduled task" : "New scheduled task"}</h3>
+      ${e.kind === "summary" ? `<p class="sub">A short note on what ${esc(BRAND.name)} did since the last one: your chats, scheduled tasks that ran or failed, helper jobs, what Claude cost and anything that needs you. ${esc(BRAND.name)} writes it from its own records, so it's free and uses no AI model.</p>` : ""}
       <form class="form-grid" id="schedForm">
         <label class="lbl">Name<input class="field" name="name" value="${esc(e.name || "")}" placeholder="e.g. Morning news" maxlength="80" autocomplete="off"></label>
-        <label class="lbl">What should ${esc(BRAND.name)} do?<textarea class="field" name="prompt" rows="4" placeholder="e.g. Search the web for today's top tech news and give me 5 headlines, one line each." required>${esc(e.prompt || "")}</textarea><span class="fine">Write it as a full instruction: each run starts a fresh chat.</span></label>
+        <label class="lbl"${e.kind === "summary" ? " hidden" : ""}>What should ${esc(BRAND.name)} do?<textarea class="field" name="prompt" rows="4" placeholder="e.g. Search the web for today's top tech news and give me 5 headlines, one line each."${e.kind === "summary" ? "" : " required"}>${esc(e.prompt || "")}</textarea><span class="fine">Write it as a full instruction: each run starts a fresh chat.</span></label>
         <label class="lbl">When<input class="field" name="when" value="${esc(e.when || "")}" placeholder="every weekday at 8am" required autocomplete="off" spellcheck="false"><span class="fine" id="whenCheck" aria-live="polite">Like "every day at 8am", "weekdays at 9:00", "every 2 hours", "mondays at 6pm" or "tomorrow at 9am".</span></label>
         <label class="lbl">Send the result to<select class="field" name="deliver">${targets.map((t) => `<option value="${esc(t.value)}"${platform === t.value ? " selected" : ""}>${esc(t.label)}</option>`).join("")}</select>${targets.length < 2 ? '<span class="fine">Connect Telegram or Discord (in Connections) and message your bot once to get results on your phone.</span>' : ""}</label>
         <p class="fine test-result bad" id="schedError"></p>
@@ -2796,7 +3017,7 @@
     const jobs = schedState.jobs;
     body.innerHTML = `<p class="sub">Things ${esc(BRAND.name)} does on its own, at the times you set. You can also just ask in a chat, like <em>"every weekday at 8am, send me the weather"</em>.</p>
       ${schedState.active ? "" : `<p class="fine note-card">${icon("clock")}<span>Another copy of ${esc(BRAND.name)} (<code>skein gateway</code>) runs these tasks.</span></p>`}
-      <div class="actions"><button class="btn primary" type="button" data-sched-new>${icon("plus")}New scheduled task</button></div>
+      <div class="actions"><button class="btn primary" type="button" data-sched-new>${icon("plus")}New scheduled task</button>${jobs.some((j) => j.kind === "summary") ? "" : `<button class="btn" type="button" data-sched-summary title="What ran, what it cost and what needs you. Free: no AI model is used.">${icon("clock")}Add a daily summary</button>`}</div>
       ${jobs.length ? jobs.map(jobCard).join("") : '<p class="empty">Nothing scheduled yet.</p>'}
       <p class="fine">Tasks run while this app (or <code>skein gateway</code>) is open. Nobody can approve anything during a run, so steps that need your OK are skipped and listed in the result, unless you let ${esc(BRAND.name)} act without asking.</p>`;
   }
@@ -2999,6 +3220,9 @@
     } else if (panel === "model") {
       $("panelTitle").textContent = "Your own model";
       await modelBody(body);
+    } else if (panel === "billing") {
+      $("panelTitle").textContent = "Billing";
+      await billingBody(body);
     } else if (panel === "settings") {
       $("panelTitle").textContent = "Settings";
       body.innerHTML = settingsBody();
@@ -3060,6 +3284,7 @@
   });
   $("panelBody").addEventListener("click", async (e) => {
     const t = e.target;
+    if (t.closest("[data-bill-clear]")) { saveLimit(0); return; }
     const forget = t.closest("[data-forget]");
     if (forget) {
       try { await api("/api/memory/delete", { target: forget.dataset.forget, text: forget.dataset.text }); await refresh(); renderPanel(); }
@@ -3178,6 +3403,7 @@
     // scheduled tasks
     const sc = (name) => t.closest(`[data-sched-${name}]`);
     if (sc("new")) { schedEdit = { deliver: "app" }; renderPanel(); return; }
+    if (sc("summary")) { schedEdit = { kind: "summary", name: "Daily summary", when: "every day at 9pm", deliver: "app" }; renderPanel(); return; }
     if (sc("back")) { schedEdit = null; renderPanel(); return; }
     if (sc("edit")) { schedEdit = { ...(schedState.jobs.find((j) => j.id === sc("edit").dataset.schedEdit) || {}) }; renderPanel(); return; }
     if (sc("run")) {
@@ -3221,7 +3447,7 @@
       let deliver = f.deliver.value;
       if (schedEdit.deliver && schedEdit.deliver.split(":")[0] === deliver) deliver = schedEdit.deliver;  // keep the chat it was set up in
       try {
-        schedState = await api("/api/schedule/save", { id: schedEdit.id || "", name: f.name.value, prompt: f.prompt.value, when: f.when.value, deliver });
+        schedState = await api("/api/schedule/save", { id: schedEdit.id || "", name: f.name.value, prompt: f.prompt.value, when: f.when.value, deliver, ...(schedEdit.kind && !schedEdit.id ? { kind: schedEdit.kind } : {}) });
         const was = schedEdit.id;
         schedEdit = null;
         renderPanel();

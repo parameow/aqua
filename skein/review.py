@@ -148,6 +148,7 @@ def _review(agent: Any, memory: bool, skills: bool) -> None:
         reviewer = Agent(agent.config, agent.client, ui, cwd=agent.cwd, session=scratch,
                          backend=agent.backend if agent.backend is not None else None)
         reviewer.registry = _Limited(reviewer.registry)
+        reviewer.billing_source = "learning"
         reviewer.max_rounds = MAX_ROUNDS
         reviewer.run(prompt)
         changed = [(n, a) for n, a in ui.calls if n in ("memory", "skill_manage")]

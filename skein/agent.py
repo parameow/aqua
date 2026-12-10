@@ -13,7 +13,7 @@ from typing import Any, Protocol
 from .checkpoints import Checkpoints
 from .config import Config
 from .memory import MemoryStore
-from . import context_files, review, team
+from . import billing, context_files, review, team
 from .prompt import build_system_prompt
 from .session import NOTE_PREFIX, Session, dump_block
 from .skills import SkillStore
@@ -104,6 +104,9 @@ class Agent:
         self.max_rounds = MAX_TOOL_ROUNDS
         self._reviewing = False
         self.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
+        # Where this agent's spending is counted on the Billing page (None: the chat's source).
+        self.billing_source: str | None = None
+        self._last_cost = 0.0
         # How much of the context window the last request filled, in tokens.
         self.context_tokens = 0
 
@@ -193,10 +196,29 @@ class Agent:
                 self.ui.notice("Malformed tool input from the model; retrying.")
         raise AssertionError("unreachable")
 
+    def _check_budget(self) -> None:
+        """Before each Claude request: stop if it would pass the month's limit."""
+        if self.config.provider == "ollama":
+            return
+        warning = billing.check(self.config, self._last_cost)
+        if warning:
+            self.ui.notice(warning)
+
     def _track_usage(self, response: Any) -> None:
         u = getattr(response, "usage", None)
         if u is None:
             return
+        if self.config.provider != "ollama":
+            this = {"input": getattr(u, "input_tokens", 0) or 0, "output": getattr(u, "output_tokens", 0) or 0,
+                    "cache_read": getattr(u, "cache_read_input_tokens", 0) or 0,
+                    "cache_write": getattr(u, "cache_creation_input_tokens", 0) or 0}
+            source = self.billing_source or getattr(self.session, "source", "") or getattr(self.ctx, "origin", "app")
+            model = getattr(response, "model", None)
+            self._last_cost = billing.record_request(
+                self.config, session_id=self.session.id, source=source,
+                model=model if isinstance(model, str) and model else self.config.model, usage=this,
+                title=self.session.title if source == "schedule" else "",
+            )
         self.usage["input"] += getattr(u, "input_tokens", 0) or 0
         self.usage["output"] += getattr(u, "output_tokens", 0) or 0
         self.usage["cache_read"] += getattr(u, "cache_read_input_tokens", 0) or 0
@@ -234,6 +256,7 @@ class Agent:
         final_text = ""
         tool_calls = 0
         for _round in range(self.max_rounds):
+            self._check_budget()
             response = self._next_response()
             self._track_usage(response)
             container = getattr(response, "container", None)
