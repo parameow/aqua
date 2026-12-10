@@ -2657,12 +2657,13 @@
     const m = modelState, ex = m.examples, need = m.min_examples, busy = m.busy;
     const pct = Math.min(100, Math.round((ex.examples / need) * 100));
     const ready = ex.examples >= need;
-    const using = m.using && m.using.split(":")[0] === "skein";
+    const name = m.name || "loom";
+    const using = m.using && [name, ...(m.old_names || [])].includes(m.using.split(":")[0]);
     const last = m.runs && m.runs[0];
     const slow = m.hardware_kind !== "nvidia";
-    body.innerHTML = `<p class="sub">Make ${esc(BRAND.name)}'s local brain your own. It starts from Qwen, a free open model, and learns from the answers you give a 👍. It runs on this computer, privately and for free.</p>
-      <section class="helper step"><div class="helper-head"><span class="who plat">1</span><span class="hn"><strong>Make “skein”</strong><span class="maker">A copy of your local Qwen model set up with ${esc(BRAND.name)}'s settings. Takes a few seconds.</span></span>${using ? '<span class="pill ok">In use</span>' : ""}</div>
-        <div class="actions"><button class="btn small" type="button" data-model-make${busy ? " disabled" : ""}>${icon("cube")}Make it</button>${using ? "" : `<button class="btn small ghost" type="button" data-model-use="skein">Use “skein”</button>`}</div></section>
+    body.innerHTML = `<p class="sub">Make ${esc(BRAND.name)}'s local brain your own: <strong>${esc(name[0].toUpperCase() + name.slice(1))}</strong>. It starts from Qwen, a free open model, and learns from the answers you give a 👍. It runs on this computer, privately and for free.</p>
+      <section class="helper step"><div class="helper-head"><span class="who plat">1</span><span class="hn"><strong>Make “${esc(name)}”</strong><span class="maker">A copy of your local Qwen model set up with ${esc(BRAND.name)}'s settings. Takes a few seconds.</span></span>${using ? '<span class="pill ok">In use</span>' : ""}</div>
+        <div class="actions"><button class="btn small" type="button" data-model-make${busy ? " disabled" : ""}>${icon("cube")}Make it</button>${using ? "" : `<button class="btn small ghost" type="button" data-model-use="${esc(name)}">Use “${esc(name)}”</button>`}</div></section>
       <section class="helper step"><div class="helper-head"><span class="who plat">2</span><span class="hn"><strong>Teach it</strong><span class="maker">Give 👍 to replies from your local model that were just right. Each one becomes a lesson.</span></span></div>
         <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="${need}" aria-valuenow="${Math.min(ex.examples, need)}" aria-label="Lessons collected"><i style="width:${pct}%"></i></div>
         <p class="fine"><strong>${ex.examples}</strong> of ${need} lessons collected${ex.disliked ? ` · ${ex.disliked} 👎` : ""}.${ex.from_claude ? ` ${ex.from_claude} liked ${ex.from_claude === 1 ? "reply" : "replies"} from Claude ${ex.from_claude === 1 ? "isn't" : "aren't"} used: Claude's terms don't allow training other models on its answers.` : ""}</p></section>
@@ -2671,8 +2672,8 @@
         <div class="meter big" id="modelBar" hidden><i></i><small></small></div>
         <pre class="model-log mono" id="modelLog" hidden></pre>
         ${readyList(m.checks)}
-        <div class="actions"><button class="btn small${ready ? " primary" : ""}" type="button" data-model-train${busy ? " disabled" : ""}>${busy === "train" ? '<span class="spinner" aria-hidden="true"></span>Training…' : `${icon("bolt")}Train`}</button><button class="btn small ghost" type="button" data-model-test${busy ? " disabled" : ""} title="Trains the smallest Qwen for 2 steps to show every step works here. Installs nothing.">${busy === "test" ? '<span class="spinner" aria-hidden="true"></span>Testing…' : "Test run"}</button>${busy === "make" ? '<span class="fine">Making “skein”…</span>' : ""}</div>
-        <p class="fine">${ready ? "Takes from about 20 minutes to a few hours. You can keep chatting meanwhile." : `Needs ${need - ex.examples} more ${need - ex.examples === 1 ? "lesson" : "lessons"} first.`} When it finishes, your trained model replaces “skein” in Ollama.</p></section>
+        <div class="actions"><button class="btn small${ready ? " primary" : ""}" type="button" data-model-train${busy ? " disabled" : ""}>${busy === "train" ? '<span class="spinner" aria-hidden="true"></span>Training…' : `${icon("bolt")}Train`}</button><button class="btn small ghost" type="button" data-model-test${busy ? " disabled" : ""} title="Trains the smallest Qwen for 2 steps to show every step works here. Installs nothing.">${busy === "test" ? '<span class="spinner" aria-hidden="true"></span>Testing…' : "Test run"}</button>${busy === "make" ? '<span class="fine">Making “${esc(name)}”…</span>' : ""}</div>
+        <p class="fine">${ready ? "Takes from about 20 minutes to a few hours. You can keep chatting meanwhile." : `Needs ${need - ex.examples} more ${need - ex.examples === 1 ? "lesson" : "lessons"} first.`} When it finishes, your trained model replaces “${esc(name)}” in Ollama.</p></section>
       <p class="fine">Qwen is made by Alibaba and shared under the Apache 2.0 licence, so the trained model is yours to keep and use. On another computer, run <code>skein model train</code>.</p>`;
     paintModelLog();
   }

@@ -98,9 +98,9 @@ def test_parameters_from_show():
 def test_make_basic(config, ollama):
     said = []
     config.ollama_model, config.ollama_num_ctx = "qwen3:8b", 16384
-    assert own_model.make_basic(config, say=said.append) == "skein"
+    assert own_model.make_basic(config, say=said.append) == "loom"
     (body,) = ollama.creates
-    assert body["model"] == "skein" and body["from"] == "qwen3:8b"
+    assert body["model"] == "loom" and body["from"] == "qwen3:8b"
     assert body["parameters"] == {"num_ctx": 16384, **own_model.PARAMETERS}
     assert "  success" in said
     with pytest.raises(own_model.ModelError, match="does not exist"):

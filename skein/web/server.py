@@ -711,7 +711,7 @@ class App:
 
     def model_action(self, action: str, body: dict) -> dict:
         if action == "use":
-            name = str(body.get("name") or "skein").strip()
+            name = str(body.get("name") or own_model.MODEL_NAME).strip()
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}", name):
                 raise ValueError("That isn't a model name")
             own_model.use(self.config, name)
@@ -745,7 +745,7 @@ class App:
             ok, message = False, ""
             try:
                 if action == "make":
-                    name = own_model.make_basic(self.config, str(body.get("from") or ""), "skein", say)
+                    name = own_model.make_basic(self.config, str(body.get("from") or ""), own_model.MODEL_NAME, say)
                 else:
                     name = own_model.train(self.config, own_model.TrainOptions(base="" if test else base, test=test),
                                            say, progress)

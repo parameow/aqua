@@ -442,10 +442,11 @@ sets how much of the conversation the model can see at once.
 
 ## Your own model
 
-Skein can make Qwen, a free open model by Alibaba, into its own, in three steps. Open **Your own
-model** (under **More** in the rail), or use `skein model` in the terminal.
+Skein can make Qwen, a free open model by Alibaba, into a model of your own called **Loom**, in
+three steps. Open **Your own model** (under **More** in the rail), or use `skein model` in the
+terminal.
 
-1. **Make "skein".** A copy of your local Qwen in Ollama, set up with Skein's settings. Takes a few
+1. **Make "loom".** A copy of your local Qwen in Ollama, set up with Skein's settings. Takes a few
    seconds: `skein model make`, then `skein model use`.
 2. **Teach it.** When a reply from your local model is just right, give it a 👍. Each one becomes a
    lesson: your message, what the model did (including the commands it ran) and its answer.
@@ -454,7 +455,7 @@ model** (under **More** in the rail), or use `skein model` in the terminal.
 3. **Train it.** Once you have 20 lessons (a few hundred is better), press **Train** (or run
    `skein model train`). Skein sets up the training tools in `~/.skein/training/` (about 5 GB, once),
    fine-tunes Qwen on your lessons with LoRA, converts the result with
-   [llama.cpp](https://github.com/ggml-org/llama.cpp) and adds it to Ollama as `skein`.
+   [llama.cpp](https://github.com/ggml-org/llama.cpp) and adds it to Ollama as `loom`.
 
 **Before the first time,** check that the computer is ready: the app shows a checklist under
 **Train it**, or run `skein model check`. It looks at the graphics card and its driver, free disk

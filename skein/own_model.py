@@ -1,10 +1,10 @@
 """Your own model: Qwen, made into Skein's model and trained on the replies you liked.
 
     skein model                 what you have so far, and what to do next
-    skein model make            make "skein" in Ollama from Qwen, with Skein's settings built in
+    skein model make            make "loom" in Ollama from Qwen, with Skein's settings built in
     skein model export          write the training examples to ~/.skein/training/examples.jsonl
-    skein model train           train Qwen on them and install the result in Ollama as "skein"
-    skein model use [NAME]      make Skein use that model (default: skein)
+    skein model train           train Qwen on them and install the result in Ollama as "loom"
+    skein model use [NAME]      make Skein use that model (default: loom)
 
 Training runs on your own computer. It sets up its own Python environment in
 ~/.skein/training/env (PyTorch, Hugging Face transformers and peft, about 5 GB to download the
@@ -55,6 +55,9 @@ PACKAGES = ["transformers>=4.51", "peft>=0.15", "accelerate", "safetensors", "se
 MODEL_GB = {"Qwen/Qwen3-0.6B": 1.5, "Qwen/Qwen3-1.7B": 4, "Qwen/Qwen3-4B": 8, "Qwen/Qwen3-8B": 16.5, "Qwen/Qwen3-14B": 30}
 ENV_GB = 6       # the training environment (PyTorch and friends)
 TEST_BASE = "Qwen/Qwen3-0.6B"
+# What your own model is called in Ollama. Models made before it was named Loom are called "skein".
+MODEL_NAME = "loom"
+OLD_NAMES = ("skein",)
 # The one made-up lesson a test run trains on: it only shows that every step works.
 TEST_EXAMPLE = {
     "prompt": [{"role": "system", "content": "You are a helpful assistant."}, {"role": "user", "content": "Say hello."}],
@@ -286,7 +289,7 @@ def _ollama_params(text: str) -> dict:
     return out
 
 
-def make_basic(config: Config, base: str = "", name: str = "skein", say: Say = print) -> str:
+def make_basic(config: Config, base: str = "", name: str = MODEL_NAME, say: Say = print) -> str:
     """Level one: Qwen with Skein's settings, under Skein's name."""
     base = base or config.ollama_model or "qwen3:8b"
     say(f"Making “{name}” from {base}…")
@@ -301,7 +304,7 @@ def show(config: Config, model: str) -> dict:
     return _ollama(config, "/api/show", {"model": model}, timeout=30)
 
 
-def install_gguf(config: Config, gguf: Path, base_tag: str, name: str = "skein", say: Say = print) -> str:
+def install_gguf(config: Config, gguf: Path, base_tag: str, name: str = MODEL_NAME, say: Say = print) -> str:
     """Add a GGUF file to Ollama, with the chat template of the Qwen it was trained from."""
     try:
         info = show(config, base_tag)
@@ -436,7 +439,7 @@ def converter_dir(config: Config, say: Say = print) -> Path:
 @dataclass
 class TrainOptions:
     base: str = ""
-    name: str = "skein"
+    name: str = MODEL_NAME
     epochs: float = 2
     steps: int = 0
     accum: int = 8
@@ -522,7 +525,7 @@ def status(config: Config) -> dict:
     hw = detect_hardware()
     from .doctor import as_dicts
 
-    return {"examples": got.summary(), "min_examples": MIN_EXAMPLES, "hardware": describe_hardware(hw),
+    return {"examples": got.summary(), "min_examples": MIN_EXAMPLES, "name": MODEL_NAME, "old_names": list(OLD_NAMES), "hardware": describe_hardware(hw),
             "checks": as_dicts(readiness(config)),
             "hardware_kind": hw.kind, "suggested_base": suggest_base(hw), "bases": list(BASES),
             "runs": runs(config)[:5], "using": config.ollama_model if config.provider == "ollama" else ""}
@@ -533,13 +536,13 @@ def main(argv: list[str]) -> int:
 
     p = argparse.ArgumentParser(prog="skein model", description="Make and train your own model.")
     sub = p.add_subparsers(dest="cmd")
-    m = sub.add_parser("make", help="Make 'skein' in Ollama from a Qwen model, with Skein's settings.")
+    m = sub.add_parser("make", help=f"Make '{MODEL_NAME}' in Ollama from a Qwen model, with Skein's settings.")
     m.add_argument("--from", dest="base", default="", help="Ollama model to start from (default: the one you use).")
-    m.add_argument("--name", default="skein")
+    m.add_argument("--name", default=MODEL_NAME)
     sub.add_parser("export", help="Write the training examples to a file.")
     t = sub.add_parser("train", help="Train Qwen on the replies you liked and add it to Ollama.")
     t.add_argument("--base", default="", choices=["", *BASES], help="Qwen model to train (default: picked for your computer).")
-    t.add_argument("--name", default="skein")
+    t.add_argument("--name", default=MODEL_NAME)
     t.add_argument("--epochs", type=float, default=2)
     t.add_argument("--steps", type=int, default=0, help=argparse.SUPPRESS)
     t.add_argument("--max-len", type=int, default=8192, help=argparse.SUPPRESS)
@@ -549,7 +552,7 @@ def main(argv: list[str]) -> int:
     c = sub.add_parser("check", help="Check this computer is ready to train, before anything is downloaded.")
     c.add_argument("--base", default="", choices=["", *BASES], help="Qwen model you plan to train.")
     u = sub.add_parser("use", help="Make Skein use a model from Ollama.")
-    u.add_argument("name", nargs="?", default="skein")
+    u.add_argument("name", nargs="?", default=MODEL_NAME)
     args = p.parse_args(argv)
     config = Config.load()
     try:
@@ -587,7 +590,7 @@ def main(argv: list[str]) -> int:
             for r in s["runs"]:
                 print(f"Trained {r['name']} from {r['base']} on {r['examples']} examples ({r['finished']})")
             print("\nskein model check    check this computer is ready to train\n"
-                  "skein model make     make 'skein' from Qwen with Skein's settings\n"
+                  f"skein model make     make '{MODEL_NAME}' from Qwen with Skein's settings\n"
                   "skein model train    train it on the replies you liked\n"
                   "skein model use      switch Skein to it")
     except ModelError as e:

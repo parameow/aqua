@@ -1240,6 +1240,7 @@ def test_model_test_run_from_the_app(web, monkeypatch):
     monkeypatch.setattr(own_model, "train", fake_train)
     status, state = client.json("GET", "/api/model")
     assert status == 200 and any(c["name"] == "Disk space" for c in state["checks"])
+    assert state["name"] == "loom" and "skein" in state["old_names"]  # older copies still count as yours
     status, state = client.json("POST", "/api/model/train", {"test": True})
     assert status == 200 and state["busy"] == "test"
     assert started.wait(5) and seen[0].test and seen[0].base == ""
