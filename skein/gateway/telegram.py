@@ -10,6 +10,7 @@ import urllib.request
 
 from .core import Adapter, Incoming
 from .format import split_message, telegram_html
+from .net import reach_error, urlopen
 
 API = "https://api.telegram.org"
 MAX_IMAGE = 8_000_000
@@ -39,7 +40,7 @@ class TelegramAdapter(Adapter):
         data = json.dumps({k: v for k, v in params.items() if v is not None}).encode()
         req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=_wait) as r:
+            with urlopen(req, timeout=_wait) as r:
                 body = json.loads(r.read())
         except urllib.error.HTTPError as e:
             try:
@@ -58,7 +59,7 @@ class TelegramAdapter(Adapter):
         path = (info or {}).get("file_path")
         if not path or (info.get("file_size") or 0) > MAX_IMAGE:
             return None
-        with urllib.request.urlopen(f"{self.api}/file/bot{self.token}/{path}", timeout=60) as r:
+        with urlopen(f"{self.api}/file/bot{self.token}/{path}", timeout=60) as r:
             data = r.read(MAX_IMAGE + 1)
         return data if len(data) <= MAX_IMAGE else None
 
@@ -75,7 +76,7 @@ class TelegramAdapter(Adapter):
                 self.gateway.set_status(self.platform, "error", msg)
                 return
             except OSError as e:
-                self.gateway.set_status(self.platform, "connecting", f"Couldn't reach Telegram ({e}). Retrying…")
+                self.gateway.set_status(self.platform, "connecting", reach_error("Telegram", e))
                 if self._wait(15):
                     return
         self.username = me.get("username") or ""
