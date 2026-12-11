@@ -44,6 +44,10 @@ MIN_SCORE = 8
 # Training leaves out examples longer than 8,192 tokens; at about 3.5 characters a token, longer
 # lessons would be made for nothing.
 MAX_CHARS = 27_000
+# Most good answers (with their reasoning) fit in this; a model that rambles on stops here instead
+# of holding up the run for minutes.
+ANSWER_TOKENS = 3500
+JUDGE_TOKENS = 1500
 # Chats that start on their own (scheduled tasks) weren't typed by the user.
 TYPED_SOURCES = ("", "telegram", "discord")
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
@@ -210,10 +214,16 @@ def _post(config: Config, path: str, body: dict, timeout: float = 900) -> dict:
         raise OllamaError(f"Can't reach Ollama: {e}") from None
 
 
-def _chat(config: Config, model: str, messages: list[dict], **extra) -> dict:
-    body = {"model": model, "messages": messages, "stream": False,
-            "options": {"num_ctx": config.ollama_num_ctx}, **extra}
-    return _post(config, "/api/chat", body).get("message") or {}
+def _chat(config: Config, model: str, messages: list[dict], num_predict: int = 0, **extra) -> dict:
+    """The model's message, plus "done_reason" ("length" when it was cut off at num_predict)."""
+    options: dict = {"num_ctx": config.ollama_num_ctx}
+    if num_predict:
+        options["num_predict"] = num_predict
+    data = _post(config, "/api/chat", {"model": model, "messages": messages, "stream": False,
+                                       "options": options, **extra})
+    msg = data.get("message") or {}
+    msg["done_reason"] = data.get("done_reason") or ""
+    return msg
 
 
 def _family(config: Config, model: str) -> str:
@@ -248,9 +258,11 @@ def system_prompt(config: Config) -> str:
 def answer(config: Config, model: str, system: str, tools: list[dict], question: str) -> tuple[str, str] | None:
     """(reply, reasoning), or None when the teacher wanted to use a tool (those aren't run here)."""
     msg = _chat(config, model, [{"role": "system", "content": system}, {"role": "user", "content": question}],
-                tools=tools)
+                num_predict=ANSWER_TOKENS, tools=tools)
     if msg.get("tool_calls"):
         return None
+    if msg.get("done_reason") == "length":
+        return "", ""  # rambled past the limit: not something to learn from
     raw = msg.get("content") or ""
     thinking = (msg.get("thinking") or "").strip()
     if not thinking:
@@ -266,7 +278,7 @@ def judge(config: Config, model: str, question: str, reply: str, family: str = "
     msg = _chat(config, model, [
         {"role": "system", "content": JUDGE_PROMPT},
         {"role": "user", "content": f"Question:\n{question}\n\nAnswer:\n{reply}"},
-    ], format=schema, think=think)
+    ], num_predict=JUDGE_TOKENS, format=schema, think=think)
     try:
         data = json.loads(_THINK.sub("", msg.get("content") or "").strip())
         return max(1, min(10, int(data.get("score", 1)))), str(data.get("reason", ""))[:300]
@@ -330,7 +342,7 @@ def teach(config: Config, teacher: str = "", judge_model: str = "", count: int =
                 continue
             reply, thinking = got
             if len(reply) < 2 or (_REFUSAL.match(reply) and len(reply) < 300):
-                _append(tried_file(config), {"id": qid, "kept": False, "why": "empty or refused"})
+                _append(tried_file(config), {"id": qid, "kept": False, "why": "empty, cut off or refused"})
                 continue
             if len(system) + len(json.dumps(tools)) + len(question) + len(reply) + len(thinking) > MAX_CHARS:
                 _append(tried_file(config), {"id": qid, "kept": False, "why": "too long to train on"})

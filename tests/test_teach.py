@@ -33,6 +33,9 @@ def fake_ollama(monkeypatch):
         reply = fake.replies.get(user, f"An answer to: {user}")
         if reply is None:
             return {"content": "", "tool_calls": [{"function": {"name": "run_shell", "arguments": {}}}]}
+        if reply == "CUT":
+            assert extra["num_predict"] == teach.ANSWER_TOKENS
+            return {"content": "and so on and so on", "done_reason": "length"}
         return {"content": reply, "thinking": "Let me think."}
 
     monkeypatch.setattr(teach, "_chat", chat)
@@ -85,11 +88,13 @@ def test_good_answers_become_lessons_and_bad_ones_dont(config, fake_ollama):
     _chat(config, "What's a good name for a cat?")
     _chat(config, "List the files in my Downloads folder")
     _chat(config, "Explain compound interest simply")
-    fake_ollama.replies = {"List the files in my Downloads folder": None}  # wants a tool
+    _chat(config, "Tell me a story that never ends")
+    fake_ollama.replies = {"List the files in my Downloads folder": None,  # wants a tool
+                           "Tell me a story that never ends": "CUT"}  # rambled until it was stopped
     fake_ollama.scores = {"Explain compound interest simply": 3}
     r = teach.teach(config, sources="chats", say=lambda _s: None)
     assert r.teacher == "spindle:latest"  # the biggest model that isn't loom
-    assert (r.tried, r.kept, r.total) == (3, 1, 1)
+    assert (r.tried, r.kept, r.total) == (4, 1, 1)
     [lesson] = teach.load_lessons(config)
     assert lesson["id"].startswith("teach:chat:")
     assert lesson["prompt"][0]["role"] == "system" and lesson["prompt"][1]["content"] == "What's a good name for a cat?"
