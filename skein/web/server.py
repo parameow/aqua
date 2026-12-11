@@ -1299,6 +1299,11 @@ def make_handler(app: App, token: str, port: int, for_phones: bool = False):
                 if for_phones:
                     return self._error(403, "Updates are installed from the computer")
                 return self._json(install_update(app))
+            if path == "/api/quit":
+                if for_phones:
+                    return self._error(403, "Skein is closed from the computer")
+                busy = quit_app(app, bool(body.get("force")))
+                return self._json({"error": busy, "busy": True}, 409) if busy else self._json({"ok": True})
             if path.startswith("/api/gateway/"):
                 return self._json(app.gateway_action(path.rsplit("/", 1)[1], body))
             if path.startswith("/api/schedule/"):
@@ -1584,6 +1589,21 @@ def install_update(app: App) -> dict:
         raise ValueError(str(e)) from None
 
 
+def quit_app(app: App, force: bool = False) -> str:
+    """Skein.exe asks this when its window is closed. Returns why not ("" means closing), unless
+    forced: then a reply in progress is stopped and a model job is left behind."""
+    quit = getattr(app, "quit", None)
+    if quit is None:
+        raise ValueError("Skein can't be closed from here.")
+    if not force:
+        if app.running:
+            return "Skein is still working on a reply."
+        if getattr(app, "_model_job", ""):
+            return "Skein is still making or training your model. Quitting stops it."
+    threading.Timer(0.2, quit).start()  # after this reply has gone out
+    return ""
+
+
 def _token(config: Config) -> str:
     path = config.home / "ui-token"
     if path.exists():
@@ -1658,6 +1678,7 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         return _fail(f"Port {args.port} is in use by another program. Try `skein ui --port {args.port + 1}`.")
     server.daemon_threads = True
+    app.quit = server.shutdown  # Skein.exe's window closing (quit_app)
     app.updater = skein_updates.Updater(config, quit=server.shutdown)
     app.updater.start()
     app.phone = PhoneAccess(app, args.port + 1)

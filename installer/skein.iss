@@ -5,10 +5,12 @@
 ;   iscc /DAppVersion=0.1.0.1 installer\skein.iss  (writes installer\output\SkeinSetup-0.1.0.1.exe)
 ;
 ; It installs for the current user only (no admin) into %LOCALAPPDATA%\Programs\Skein:
+;   Skein.exe the app: opens Skein in its own window (installer\app\Skein.cs)
 ;   python\   a private copy of Python from python.org, so `skein model train` can make its
 ;             training environment from a real Python
 ;   lib\      Skein and the anthropic library (replaced on every update)
 ;   bin\      skein.cmd, which goes on your PATH
+;   webview\  the app window's browser data (made when Skein first opens; kept across updates)
 ; Your memory, skills, chats and settings in %USERPROFILE%\.skein are never touched: not when
 ; installing, updating or uninstalling.
 ;
@@ -42,7 +44,7 @@ MinVersion=10.0
 OutputDir=output
 OutputBaseFilename=SkeinSetup-{#AppVersion}
 SetupIconFile={#BuildDir}\skein.ico
-UninstallDisplayIcon={app}\skein.ico
+UninstallDisplayIcon={app}\Skein.exe
 UninstallDisplayName=Skein
 WizardStyle=modern
 Compression=lzma2/max
@@ -66,20 +68,20 @@ Type: filesandordirs; Name: "{app}\lib"
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-; pythonw.exe has no console window; skein.launch starts the app window without one.
-Name: "{autoprograms}\Skein"; Filename: "{app}\python\pythonw.exe"; Parameters: "-I -m skein.launch"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\skein.ico"; Comment: "Open Skein"
-Name: "{autodesktop}\Skein"; Filename: "{app}\python\pythonw.exe"; Parameters: "-I -m skein.launch"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\skein.ico"; Comment: "Open Skein"; Tasks: desktopicon
+Name: "{autoprograms}\Skein"; Filename: "{app}\Skein.exe"; WorkingDir: "{%USERPROFILE}"; Comment: "Open Skein"
+Name: "{autodesktop}\Skein"; Filename: "{app}\Skein.exe"; WorkingDir: "{%USERPROFILE}"; Comment: "Open Skein"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\python\pythonw.exe"; Parameters: "-I -m skein.launch"; WorkingDir: "{%USERPROFILE}"; Description: "Open Skein"; Flags: postinstall nowait skipifsilent
-; After an update from the app: open Skein again. The page that's already open reconnects by itself.
-Filename: "{app}\python\pythonw.exe"; Parameters: "-I -m skein.launch --no-browser"; WorkingDir: "{%USERPROFILE}"; Flags: nowait; Check: Relaunching
+Filename: "{app}\Skein.exe"; WorkingDir: "{%USERPROFILE}"; Description: "Open Skein"; Flags: postinstall nowait skipifsilent
+; After an update from the app: open Skein again.
+Filename: "{app}\Skein.exe"; WorkingDir: "{%USERPROFILE}"; Flags: nowait; Check: Relaunching
 
 [UninstallDelete]
 ; Files Python made after installing (compiled caches, packages added later).
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\lib"
 Type: filesandordirs; Name: "{app}\bin"
+Type: filesandordirs; Name: "{app}\webview"
 Type: dirifempty; Name: "{app}"
 
 [Code]
@@ -92,8 +94,9 @@ begin
 end;
 
 // Close every program running from the install folder (the app window, `skein gateway`, chats in
-// a terminal), like install.ps1 does. After an update from the app, Skein is already closing
-// itself, so give it a few seconds first.
+// a terminal), like install.ps1 does, and the app window's browser engine (WebView2, which runs
+// from Windows' own folder with its data in webview\). After an update from the app, Skein is
+// already closing itself, so give it a few seconds first.
 procedure CloseSkein(Wait: Integer);
 var
   Dir, Cmd: String;
@@ -103,7 +106,9 @@ begin
   StringChangeEx(Dir, '''', '''''', True);
   Cmd := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
     '$d = ''' + Dir + '''; ' +
-    '$mine = { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) }) }; ' +
+    '$mine = { @(Get-CimInstance Win32_Process | Where-Object { ' +
+      '($_.ExecutablePath -and $_.ExecutablePath.StartsWith($d, [StringComparison]::OrdinalIgnoreCase)) -or ' +
+      '($_.Name -eq ''msedgewebview2.exe'' -and $_.CommandLine -and $_.CommandLine.IndexOf($d + ''webview'', [StringComparison]::OrdinalIgnoreCase) -ge 0) }) }; ' +
     '$end = (Get-Date).AddSeconds(' + IntToStr(Wait) + '); ' +
     'while ((& $mine).Count -gt 0 -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 500 }; ' +
     '$left = & $mine; ' +

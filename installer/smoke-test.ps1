@@ -1,9 +1,11 @@
 # Tries the built installer for real on a GitHub runner:
 #   1. install it silently, and check the files, shortcuts, PATH and the private Python
 #   2. `skein model check`, and setting up the training environment from the private Python
-#   3. open Skein, then update it the way the app does ("restart to install"): it downloads the
+#   3. open Skein.exe: its window shows the app (screenshot in the logs), opening it again doesn't
+#      make a second one, and closing it quits Skein
+#   4. open Skein, then update it the way the app does ("restart to install"): it downloads the
 #      installer, checks its SHA-256, closes Skein, installs and opens Skein again
-#   4. uninstall, and check ~/.skein was left alone
+#   5. uninstall, and check ~/.skein was left alone
 # It installs into %LOCALAPPDATA%\Programs\Skein and changes your PATH, so it only runs on CI.
 #
 #   installer\smoke-test.ps1 -Installer installer\output\SkeinSetup-0.1.0.42.exe -Version 0.1.0.42 [-Full]
@@ -21,6 +23,7 @@ if (-not $env:GITHUB_ACTIONS) { throw "This test installs and uninstalls Skein f
 $Installer = (Resolve-Path $Installer).Path
 $App = Join-Path $env:LOCALAPPDATA "Programs\Skein"
 $Py = Join-Path $App "python\python.exe"
+$Exe = Join-Path $App "Skein.exe"
 $Data = Join-Path $env:USERPROFILE ".skein"
 $Logs = Join-Path $env:RUNNER_TEMP "skein-logs"
 $Port = 8642
@@ -37,6 +40,33 @@ function Get-Entries($path) { @("$path" -split ";" | Where-Object { $_ }) }
 function Get-SkeinProcesses {
     @(Get-CimInstance Win32_Process | Where-Object {
         $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$App\", [StringComparison]::OrdinalIgnoreCase) })
+}
+# The app window's browser engine: WebView2 runs from Windows' folder, with its data in Skein's.
+function Get-WebViewProcesses {
+    @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object {
+        $_.CommandLine -and $_.CommandLine.IndexOf("$App\webview", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+}
+function Get-AppWindows { @(Get-Process -Name Skein -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $Exe }) }
+function Get-UiLog { "$(Get-Content (Join-Path $Data 'ui.log') -Raw -ErrorAction SilentlyContinue)" }
+function Save-Screen($file) {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+        $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+        $g.Dispose(); $bmp.Dispose()
+        Write-Host "    screenshot: $file"
+    } catch { Write-Host "    (no screenshot: $_)" }
+}
+function Get-WebView2Runtime {
+    $id = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    foreach ($k in @("HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$id", "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$id")) {
+        $v = (Get-ItemProperty $k -Name pv -ErrorAction SilentlyContinue).pv
+        if ($v -and $v -ne "0.0.0.0") { return $v }
+    }
+    return $null
 }
 function Wait-For([scriptblock] $ok, [int] $seconds, $what) {
     $end = (Get-Date).AddSeconds($seconds)
@@ -76,11 +106,13 @@ Set-Content -Path (Join-Path $Data "smoke-marker.txt") -Value "Skein's installer
 $pathBefore = Get-UserPath
 $code = Invoke-Setup $Installer @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LOG=$Logs\install.log")
 Check ($code -eq 0) "the installer finished (exit code $code)"
-foreach ($f in @("python\python.exe", "python\pythonw.exe", "python\Lib\venv\scripts\nt\venvlauncher.exe",
-                 "python\Lib\site-packages\skein-app.pth", "lib\skein\build.json", "lib\skein\launch.py",
+foreach ($f in @("Skein.exe", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll",
+                 "python\python.exe", "python\Lib\venv\scripts\nt\venvlauncher.exe",
+                 "python\Lib\site-packages\skein-app.pth", "lib\skein\build.json",
                  "lib\anthropic\__init__.py", "bin\skein.cmd", "skein.ico", "unins000.exe")) {
     Check (Test-Path (Join-Path $App $f)) "installed $f"
 }
+Check ((Get-Item $Exe).VersionInfo.FileVersion -eq $Version) "Skein.exe is version $Version"
 $build = Get-Content (Join-Path $App "lib\skein\build.json") -Raw | ConvertFrom-Json
 Check ($build.version -eq $Version) "build.json says version $($build.version)"
 
@@ -90,9 +122,7 @@ foreach ($dir in $places) {
     $lnk = Join-Path $dir "Skein.lnk"
     Check (Test-Path $lnk) "shortcut $lnk"
     $s = $shell.CreateShortcut($lnk)
-    Check ($s.TargetPath -ieq (Join-Path $App "python\pythonw.exe")) "it starts pythonw.exe, which has no console window"
-    Check ($s.Arguments -eq "-I -m skein.launch") "it runs skein.launch"
-    Check ($s.IconLocation -like "*skein.ico*") "it has Skein's icon"
+    Check ($s.TargetPath -ieq $Exe) "it opens Skein.exe"
 }
 $entries = Get-Entries (Get-UserPath)
 Check ($entries[0] -ieq "$App\bin") "PATH starts with $App\bin"
@@ -146,7 +176,41 @@ check = "import torch, transformers, peft; print('torch', torch.__version__)" if
 print(subprocess.run([str(py), "-c", check], check=True, capture_output=True, text=True).stdout.strip())
 '@ | Out-Null
 
-# -- 3. update while Skein is open ----------------------------------------------------------------
+# -- 3. the app window ------------------------------------------------------------------------------
+Step "The app window"
+$wv = Get-WebView2Runtime
+if (-not $wv) {
+    # Windows 11 has it; so do almost all Windows 10 PCs. This runner doesn't: install it.
+    Write-Host "    WebView2 isn't on this machine: installing it from Microsoft"
+    $boot = Join-Path $env:RUNNER_TEMP "MicrosoftEdgeWebview2Setup.exe"
+    Invoke-WebRequest -UseBasicParsing -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $boot
+    Start-Process -FilePath $boot -ArgumentList "/silent /install" -Wait
+    $wv = Get-WebView2Runtime
+}
+Check $wv "WebView2 $wv is here"
+$first = Start-Process -FilePath $Exe -WorkingDirectory $env:USERPROFILE -PassThru
+Wait-For { Test-UiUp } 90 "Skein.exe to start Skein"
+Wait-For { (Get-UiLog) -match "Page loaded\.|WebView2 isn't available" } 60 "the window to show Skein"
+Check ((Get-UiLog) -notmatch "WebView2 isn't available") "the window uses WebView2, not the browser"
+Wait-For { $first.Refresh(); $first.MainWindowHandle -ne 0 -and $first.MainWindowTitle -like "*Skein*" } 30 "the window's title"
+Check $true "the window is called '$($first.MainWindowTitle)'"
+Check ((Get-WebViewProcesses).Count -ge 1) "its browser engine runs with its data in $App\webview"
+$servers = @(Get-SkeinProcesses | Where-Object { $_.Name -ieq "python.exe" })
+Check ($servers.Count -ge 1) "Skein runs from $App (pids $($servers.ProcessId -join ', '))"
+Check (-not ($servers | Where-Object { (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowHandle -ne 0 })) "without a console window"
+Start-Sleep -Seconds 3
+Save-Screen (Join-Path $Logs "skein-window.png")
+Start-Process -FilePath $Exe -WorkingDirectory $env:USERPROFILE
+Start-Sleep -Seconds 5
+Check ((Get-AppWindows).Count -eq 1) "opening it again brings back the same window"
+Check ($first.CloseMainWindow()) "closing the window"
+Wait-For { $first.HasExited } 30 "Skein.exe to close"
+Wait-For { -not (Test-UiUp) } 30 "Skein to stop"
+Wait-For { (Get-SkeinProcesses).Count -eq 0 } 30 "everything from $App to stop"
+Wait-For { (Get-WebViewProcesses).Count -eq 0 } 30 "the browser engine to stop"
+Check $true "quits Skein"
+
+# -- 4. update while Skein is open ----------------------------------------------------------------
 Step "Update from the app window"
 # Pretend GitHub has a newer release: this installer, served from this machine.
 $feed = Join-Path $env:RUNNER_TEMP "fake-release"
@@ -167,11 +231,10 @@ if (-not $serverPy) { $serverPy = $Py }
 $server = Start-Process -FilePath $serverPy -ArgumentList @("-I", "-m", "http.server", "8765", "--bind", "127.0.0.1", "--directory", $feed) -PassThru -WindowStyle Hidden
 $env:SKEIN_UPDATE_URL = "$base/latest.json"
 try {
-    Start-Process -FilePath (Join-Path $App "python\pythonw.exe") -ArgumentList "-I -m skein.launch --no-browser" -WorkingDirectory $env:USERPROFILE
-    Wait-For { Test-UiUp } 90 "the app window's server to start"
-    $before = Get-SkeinProcesses | Where-Object { $_.ProcessId -ne $server.Id }
-    Check ($before.Count -ge 1) "Skein is running from $App (pids $($before.ProcessId -join ', '))"
-    Check (-not ($before | Where-Object { $_.Name -ieq "pythonw.exe" })) "the launcher has gone; python.exe runs in a console with no window"
+    Start-Process -FilePath $Exe -WorkingDirectory $env:USERPROFILE
+    Wait-For { Test-UiUp } 90 "Skein to start"
+    $before = @(Get-SkeinProcesses | Where-Object { $_.ProcessId -ne $server.Id })
+    Check (($before | Where-Object { $_.Name -ieq "Skein.exe" }) -and ($before | Where-Object { $_.Name -ieq "python.exe" })) "Skein is open (pids $($before.ProcessId -join ', '))"
     Wait-For { (Invoke-Ui "/api/update").available } 60 "the app to see the newer release"
     $state = Invoke-Ui "/api/update"
     Check ($state.installer -and $state.latest -eq $newer -and $state.current -eq $Version) "the app offers $newer (it has $($state.current))"
@@ -183,8 +246,9 @@ try {
     }
     Write-Host "ok  Skein closed"
     Wait-For { Test-UiUp } 180 "Skein to open again after the update"
-    $after = Get-SkeinProcesses | Where-Object { $_.ProcessId -ne $server.Id }
-    Check ($after.Count -ge 1 -and -not ($after.ProcessId | Where-Object { $before.ProcessId -contains $_ })) "Skein opened again (pids $($after.ProcessId -join ', '))"
+    Wait-For { (Get-AppWindows | Where-Object { $_.MainWindowHandle -ne 0 }).Count -eq 1 } 60 "its window"
+    $after = @(Get-SkeinProcesses | Where-Object { $_.ProcessId -ne $server.Id })
+    Check ($after.Count -ge 2 -and -not ($after.ProcessId | Where-Object { $before.ProcessId -contains $_ })) "Skein opened again, window and all (pids $($after.ProcessId -join ', '))"
     Check ((Invoke-Ui "/api/update").current -eq $Version) "and runs the installed version"
     $updateLog = Join-Path ([IO.Path]::GetTempPath()) "skein-update.log"
     Check (Test-Path $updateLog) "the update wrote its log"
@@ -195,7 +259,7 @@ try {
     Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
 }
 
-# -- 4. uninstall ---------------------------------------------------------------------------------
+# -- 5. uninstall ---------------------------------------------------------------------------------
 Step "Uninstall (with Skein open)"
 Check (Test-UiUp) "Skein is open"
 Start-Process -FilePath (Join-Path $App "unins000.exe") -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$Logs\uninstall.log") -Wait
@@ -204,6 +268,8 @@ Wait-For { -not (Test-Path (Join-Path $App "unins000.exe")) } 180 "the uninstall
 Wait-For { -not (Test-Path $App) } 60 "$App to be removed"
 Check (-not (Test-UiUp)) "Skein was closed"
 Check ((Get-SkeinProcesses).Count -eq 0) "nothing runs from the install folder"
+Wait-For { (Get-WebViewProcesses).Count -eq 0 } 30 "the browser engine to stop"
+Check $true "nor its browser engine"
 foreach ($dir in $places) {
     Check (-not (Test-Path (Join-Path $dir "Skein.lnk"))) "shortcut removed from $dir"
 }
@@ -212,5 +278,6 @@ Check (((Get-Entries (Get-UserPath)) -join ";") -eq ((Get-Entries $pathBefore) -
 Check (Test-Path (Join-Path $Data "smoke-marker.txt")) "~/.skein is still there"
 Check (Test-Path (Join-Path $Data "training\env\pyvenv.cfg")) "so is the training environment in it"
 Check (Test-Path (Join-Path $Data "ui-token")) "and the app's own files"
+Copy-Item (Join-Path $Data "ui.log") $Logs -ErrorAction SilentlyContinue
 Write-Host "`nAll good." -ForegroundColor Green
 exit 0

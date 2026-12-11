@@ -68,9 +68,24 @@ jobs:
           python -m pip install -e ".[dev]"
           python -m pytest -q tests/test_updates.py
 
-      - name: Gather the files (Python, Skein, anthropic)
+      - name: Gather the files (Skein.exe, Python, Skein, anthropic)
         shell: pwsh
         run: ./installer/build.ps1 -Version "${{ steps.version.outputs.version }}" -Commit "${{ github.sha }}"
+
+      - name: Sign Skein.exe
+        if: env.SIGNING == 'yes' && github.event_name != 'pull_request'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_CERTIFICATE_PROFILE }}
+          files: ${{ github.workspace }}\installer\build\Skein\Skein.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
 
       - name: Build the installer
         shell: pwsh
@@ -111,7 +126,7 @@ jobs:
           Set-Content -Path "installer\output\$name.sha256" -Value "$hash  $name" -Encoding Ascii
           Write-Host "$hash  $name"
 
-      - name: Try the installer (install, update, uninstall)
+      - name: Try the installer (install, the app window, update, uninstall)
         shell: pwsh
         run: ./installer/smoke-test.ps1 -Installer "installer\output\SkeinSetup-${{ steps.version.outputs.version }}.exe" -Version "${{ steps.version.outputs.version }}" ${{ github.event_name != 'push' && '-Full' || '' }}
 
@@ -121,8 +136,9 @@ jobs:
           path: installer/output/SkeinSetup-*
           if-no-files-found: error
 
+      # The installer's logs, what Skein printed and a screenshot of its window.
       - name: Keep the logs
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: logs-${{ steps.version.outputs.version }}

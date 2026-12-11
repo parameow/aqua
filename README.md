@@ -35,9 +35,9 @@ Website: **[parameow.github.io/skein](https://parameow.github.io/skein/)**
 **With the installer.** Download **SkeinSetup-&lt;version&gt;.exe** from the
 [latest release](https://github.com/parameow/skein/releases/latest) and open it. It installs Skein for
 you only (no admin needed) in `%LOCALAPPDATA%\Programs\Skein`, with its own copy of Python, so there's
-nothing else to install first. You get a **Skein** shortcut in the Start menu (and on the desktop if
-you like) that opens the app with no extra windows, and the `skein` command in new terminals. Skein
-then keeps itself up to date (see [Updates](#updates)). Then pick how it thinks in
+nothing else to install first. You get **Skein** in the Start menu (and on the desktop if you like),
+which opens Skein in a window of its own, and the `skein` command in new terminals. Skein then keeps
+itself up to date (see [Updates](#updates)). Then pick how it thinks in
 **Settings → Brain**: Claude (with an Anthropic API key in `ANTHROPIC_API_KEY`) or a free model on
 your PC through [Ollama](https://ollama.com).
 
@@ -125,6 +125,11 @@ and the old `AQUA_HOME`, `AQUA_PROVIDER` and `AQUA_MODEL` variables still work.
 Double-click the **Skein** shortcut (on a Mac, open **Skein** from Applications), or run `skein ui`. The app opens in your web browser and runs
 entirely on your computer (at `http://127.0.0.1:8642`; nothing is put on the internet). A small
 minimized window keeps it running: close that window to quit.
+
+If you used the Windows installer, Skein opens in a window of its own instead (`Skein.exe`, which
+shows the app with WebView2, the browser engine built into Windows). Close the window to quit
+Skein. If Skein is still working on a reply, it asks first. On the rare PC without WebView2, Skein
+opens in your browser and keeps a small window open: close that one to quit.
 
 It's laid out like a code editor: a short icon rail on the left (chats, scheduled tasks,
 connections, **More** for team, memory, skills and your own model, and settings), your chats beside it, tabs across the top (Settings, Memory and the rest open as tabs
@@ -627,13 +632,16 @@ pytest
 The tests use a scripted fake client, so they need no API key.
 
 `.github/workflows/release.yml` runs the tests on every push and pull request, builds the Windows
-installer (`installer/build.ps1` gathers Python, Skein and its one dependency, `anthropic`; Inno Setup
-turns them into `SkeinSetup-<version>.exe` from `installer/skein.iss`) and tries it on a Windows
-machine: install, update while Skein is open, uninstall (`installer/smoke-test.ps1`). For pull
+installer (`installer/build.ps1` gathers Python, Skein and its one dependency, `anthropic`, and
+builds `Skein.exe` from `installer/app/Skein.cs` with the C# compiler that comes with Windows and
+Microsoft's WebView2 SDK; Inno Setup turns them into `SkeinSetup-<version>.exe` from
+`installer/skein.iss`) and tries it on a Windows machine: install, open and close the app window,
+update while Skein is open, uninstall (`installer/smoke-test.ps1`). The logs it keeps include a
+screenshot of the window. For pull
 requests the installer is kept as a workflow artifact; for `main` it's published as a release with
 its `.sha256`. The version is `pyproject.toml`'s plus the workflow's run number.
 
-To sign the installer, which stops the SmartScreen warning once the certificate has built up
+To sign the installer and `Skein.exe`, which stops the SmartScreen warning once the certificate has built up
 reputation, set up [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/quickstart)
 and add these repository secrets: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`,
 `AZURE_SIGNING_ENDPOINT` (for example `https://eus.codesigning.azure.net/`), `AZURE_SIGNING_ACCOUNT`
