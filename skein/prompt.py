@@ -90,6 +90,7 @@ def build_system_prompt(
     recall: bool = False,
     schedule: bool = False,
     project: str = "",
+    safe_folders: list[str] | None = None,
 ) -> str:
     env = (
         f"# Environment\n"
@@ -98,6 +99,12 @@ def build_system_prompt(
         f"- Shell used by run_shell: {SHELL_NAME}\n"
         f"- Working directory: {cwd}"
     )
+    if safe_folders:
+        env += (
+            "\n- Safe folders: " + "; ".join(safe_folders) + ". The user keeps you to these folders: "
+            "only read or change files inside them (your own memory and skills are fine too). "
+            "If you need anything elsewhere, ask the user first."
+        )
     return "\n\n".join(
         [
             IDENTITY.replace("{web}", ", search the web" if web else "").replace(

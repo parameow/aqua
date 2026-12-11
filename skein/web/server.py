@@ -36,12 +36,13 @@ from urllib.parse import parse_qs, urlsplit
 
 from .. import __version__, team
 from .. import billing, cloud, doctor, documents, own_model, starter_skills, training
+from .. import updates as skein_updates  # "updates" is a common parameter name here
 from ..background import RESERVED_COMMANDS, Background
 from ..config import SOUL_LIMIT, Config
 from ..gateway.store import PLATFORMS
 from ..prompt import PERSONALITIES
 from ..schedule import parse_when, describe, next_run
-from ..tools import TOOL_GROUPS
+from ..tools import TOOL_GROUPS, safe_folders
 from ..display import display_items, export_filename, export_markdown, summarize_args, tool_meta
 from ..errors import friendly_error
 from ..ollama import OllamaError, list_models, normalize_host
@@ -632,6 +633,8 @@ class App:
             allowed["monthly_limit"] = round(float(limit), 2)
         if isinstance(updates.get("learning_reviews"), bool):
             allowed["learning_reviews"] = updates["learning_reviews"]
+        if isinstance(updates.get("update_check"), bool):
+            allowed["update_check"] = updates["update_check"]
         if "personality" in updates:
             if updates["personality"] not in PERSONALITIES:
                 raise ValueError(f"personality must be one of {', '.join(PERSONALITIES)}")
@@ -643,6 +646,8 @@ class App:
             allowed["disabled_tools"] = sorted(set(off))
         if "quick_commands" in updates:
             allowed["quick_commands"] = _check_quick_commands(updates["quick_commands"])
+        if "safe_folders" in updates:
+            allowed["safe_folders"] = _check_safe_folders(updates["safe_folders"], safe_folders.chosen(self.config))
         if "soul" in updates:
             soul = str(updates["soul"] or "").strip()
             if len(soul) > SOUL_LIMIT:
@@ -953,7 +958,7 @@ class App:
         limit = {"ollama": cfg.ollama_num_ctx, "skein": cloud.CONTEXT}.get(cfg.provider) or next(
             (m["context"] for m in CLAUDE_MODELS if m["name"] == cfg.model), None)
         return {
-            "version": __version__,
+            "version": skein_updates.current_version(),
             "config": {
                 "provider": cfg.provider,
                 "claude_from_plan": cfg.claude_from_plan,
@@ -964,6 +969,7 @@ class App:
                 "show_thinking": cfg.show_thinking,
                 "learning_reviews": cfg.learning_reviews,
                 "monthly_limit": billing.limit_of(cfg),
+                "update_check": cfg.update_check,
                 "effort": cfg.effort,
                 "web_tools": cfg.web_tools,
                 "ollama_host": cfg.ollama_host,
@@ -971,8 +977,12 @@ class App:
                 "personality": cfg.personality,
                 "disabled_tools": list(cfg.disabled_tools or []),
                 "quick_commands": dict(cfg.quick_commands or {}),
+                "safe_folders": safe_folders.chosen(cfg),
                 "soul": cfg.soul(),
             },
+            # Skein's own folder (always allowed), and whether this chat's folder is a safe one.
+            "skein_home": display_path(cfg.home),
+            "cwd_safe": safe_folders.allowed(agent.cwd, cfg),
             "personalities": list(PERSONALITIES),
             "tool_groups": TOOL_GROUPS,
             "soul_limit": SOUL_LIMIT,
@@ -998,6 +1008,36 @@ class App:
             },
             "skills": [{"name": s.name, "description": s.description} for s in agent.skills.list()],
         }
+
+
+def _check_safe_folders(value, current: list) -> list[str]:
+    """Full paths of folders, each once. A new one must exist; one already on the list stays even
+    if it's gone for now (an unplugged drive)."""
+    if not isinstance(value, list) or len(value) > 50:
+        raise ValueError("safe_folders must be a list of up to 50 folders")
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        raw = item.strip().strip('"').strip() if isinstance(item, str) else ""
+        if not raw:
+            raise ValueError("Each safe folder needs a folder path")
+        if raw in current:
+            path = raw
+        else:
+            p = Path(os.path.expanduser(raw))
+            if not p.is_absolute():
+                raise ValueError(f"Type the folder's full path, like {Path.home() / 'Documents'}")
+            if not p.is_dir():
+                raise ValueError(f"There's no folder at {p}")
+            path = os.path.abspath(p)
+        try:
+            key = os.path.normcase(str(Path(path).resolve()))
+        except (OSError, RuntimeError):
+            key = os.path.normcase(path)
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+    return out
 
 
 def _check_quick_commands(value) -> dict:
@@ -1260,6 +1300,8 @@ def make_handler(app: App, token: str, port: int, for_phones: bool = False):
                     return self._json({"checks": doctor.as_dicts(doctor.run(app.config))})
                 if url.path == "/api/model":
                     return self._json(app.model_state())
+                if url.path == "/api/update":
+                    return self._json(update_state(app))
                 if url.path == "/api/skill":
                     name = (query.get("name") or [""])[0]
                     try:
@@ -1295,6 +1337,8 @@ def make_handler(app: App, token: str, port: int, for_phones: bool = False):
                 body = self._body(MAX_CHAT_BODY if url.path in ("/api/chat", "/api/extract") else 1_000_000)
             except ValueError as e:
                 return self._error(413 if "too large" in str(e) else 400, str(e))
+            if for_phones and url.path == "/api/settings" and "safe_folders" in body:
+                return self._error(403, "Safe folders can only be changed on the computer")
             try:
                 return self._post(url.path, body)
             except Busy:
@@ -1323,6 +1367,15 @@ def make_handler(app: App, token: str, port: int, for_phones: bool = False):
             return self._json({"ok": True, "token": key})
 
         def _post(self, path: str, body: dict) -> None:
+            if path == "/api/update/install":
+                if for_phones:
+                    return self._error(403, "Updates are installed from the computer")
+                return self._json(install_update(app))
+            if path == "/api/quit":
+                if for_phones:
+                    return self._error(403, "Skein is closed from the computer")
+                busy = quit_app(app, bool(body.get("force")))
+                return self._json({"error": busy, "busy": True}, 409) if busy else self._json({"ok": True})
             if path.startswith("/api/gateway/"):
                 return self._json(app.gateway_action(path.rsplit("/", 1)[1], body))
             if path.startswith("/api/schedule/"):
@@ -1587,6 +1640,44 @@ class PhoneAccess:
             server.server_close()
 
 
+def update_state(app: App) -> dict:
+    updater = getattr(app, "updater", None)
+    if updater is None:  # started without main(), e.g. in tests
+        return skein_updates.Updater(app.config).state()
+    return updater.state()
+
+
+def install_update(app: App) -> dict:
+    """The "restart to install" button: the updater downloads and checks the installer, runs it
+    and then closes this server. The installer opens Skein again (see updates.py)."""
+    updater = getattr(app, "updater", None)
+    if updater is None:
+        raise ValueError("Updates aren't available here.")
+    if app.running:
+        raise Busy()
+    if getattr(app, "_model_job", ""):
+        raise ValueError("Skein is making or training your model. Install the update when that's done.")
+    try:
+        return updater.install()
+    except skein_updates.UpdateError as e:
+        raise ValueError(str(e)) from None
+
+
+def quit_app(app: App, force: bool = False) -> str:
+    """Skein.exe asks this when its window is closed. Returns why not ("" means closing), unless
+    forced: then a reply in progress is stopped and a model job is left behind."""
+    quit = getattr(app, "quit", None)
+    if quit is None:
+        raise ValueError("Skein can't be closed from here.")
+    if not force:
+        if app.running:
+            return "Skein is still working on a reply."
+        if getattr(app, "_model_job", ""):
+            return "Skein is still making or training your model. Quitting stops it."
+    threading.Timer(0.2, quit).start()  # after this reply has gone out
+    return ""
+
+
 def _token(config: Config) -> str:
     path = config.home / "ui-token"
     if path.exists():
@@ -1661,6 +1752,9 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         return _fail(f"Port {args.port} is in use by another program. Try `skein ui --port {args.port + 1}`.")
     server.daemon_threads = True
+    app.quit = server.shutdown  # Skein.exe's window closing (quit_app)
+    app.updater = skein_updates.Updater(config, quit=server.shutdown)
+    app.updater.start()
     app.phone = PhoneAccess(app, args.port + 1)
     if config.phone_access and app.phone.start():
         for ip in phone.addresses():

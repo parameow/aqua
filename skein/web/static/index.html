@@ -43,18 +43,6 @@
   </nav>
 
   <aside class="side" id="side" aria-label="Chats">
-    <div class="side-top">
-      <span class="wordmark" id="wordmark" translate="no">Skein</span>
-      <button class="icon-btn collapse-btn" id="collapseBtn" type="button" aria-label="Hide chats" title="Hide chats (Ctrl+B)">
-        <svg class="ic-hide" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15M15.5 10l-2 2 2 2"/></svg>
-        <svg class="ic-close" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
-      </button>
-    </div>
-    <button class="new-chat" id="newChat" type="button" title="New chat (Alt+N)">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-      New chat
-      <kbd id="newChatKbd">Alt N</kbd>
-    </button>
     <label class="side-search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>
       <span class="sr">Search chats</span>
@@ -80,6 +68,9 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>
         </button>
       </div>
+      <button class="icon-btn tab-new" id="newChat" type="button" aria-label="New chat" title="New chat (Alt+N)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
       <span class="tab-fill"></span>
       <div class="top-actions">
         <button class="icon-btn" id="exportBtn" type="button" aria-label="Export chat as Markdown" title="Export chat as Markdown">
@@ -173,5 +164,6 @@
 <script src="markdown.js"></script>
 <script src="qr.js"></script>
 <script src="app.js"></script>
+<script src="update.js"></script>
 </body>
 </html>

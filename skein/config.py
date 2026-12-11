@@ -85,6 +85,10 @@ class Config:
     team: dict = field(default_factory=dict)
     # The folder the app window last worked in (empty: your home folder).
     ui_cwd: str = ""
+    # Safe folders: full paths the file tools are kept inside (empty: no limit). Shell commands
+    # and helpers that reach outside them ask first. ~/.skein is always allowed.
+    # See skein/tools/safe_folders.py.
+    safe_folders: list = field(default_factory=list)
     # How Skein talks: default, concise, friendly, teacher, technical, creative or playful.
     # Your own instructions go in ~/.skein/SOUL.md. Both apply from the next new chat.
     personality: str = "default"
@@ -104,6 +108,8 @@ class Config:
     # The most Claude may cost in a calendar month, in US dollars (0: no limit). Skein warns at
     # 80% and stops before a request that would go over. See the Billing page.
     monthly_limit: float = 0
+    # Look for a newer Skein when the app window starts and once a day (see updates.py).
+    update_check: bool = True
 
     @property
     def home(self) -> Path:

@@ -23,7 +23,7 @@
   --action: var(--ink); --action-ink: var(--bg);
   --deep: #e3e2da; --deep-2: #d3d2cb; --deep-ink: #161c1a; --deep-muted: #555a55;
   --accent: #e8735c; --accent-ink: #2a0d06;
-  --radius: 6px;
+  --radius: 3px;
   --bg: #eceae3; --raised: #f5f4ef; --surface: #e3e2da; --surface-2: #d8d7cf; --line: #cfcdc5;
   --ink: #161c1a; --muted: #555a55; --brand-text: #2e6b59; --accent-soft: #f7e3dc; --accent-text: #b33f27;
   color-scheme: light;
@@ -71,8 +71,8 @@
   --t-in: 150ms;       /* hover in */
   --t-press: 90ms;
   --t-panel: 180ms;    /* a menu, modal or toast opening */
-  --r-sm: calc(var(--radius) * .67);  /* controls: buttons, chips, rows (4px) */
-  --r-lg: calc(var(--radius) * 1.34); /* floating: composer, menus, modal (8px) */
+  --r-sm: calc(var(--radius) * .67);  /* controls: buttons, chips, rows (2px) */
+  --r-lg: calc(var(--radius) * 1.34); /* floating: composer, menus, modal (4px) */
   --focus: var(--brand-text);
   /* syntax colours */
   --hl-key: color-mix(in oklab, #2f62d6 75%, var(--ink));
@@ -109,10 +109,10 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 
 /* =================== Motion layer =================== */
 /* Presses answer at once with a small scale; hovers change colour; a linked card lifts 2px. */
-.btn, .new-chat, .send, .stop, .rail-btn, .suggestion, .start-row, .chip-ui { transition: background-color var(--t) var(--ease), border-color var(--t) var(--ease), color var(--t) var(--ease), box-shadow var(--t) var(--ease), transform 160ms var(--ease); }
-.btn:not(:disabled):active, .new-chat:active, .send:not(:disabled):active, .stop:active, .rail-btn:active, .start-row:active, .chip-ui:active { transform: scale(.97); }
+.btn, .send, .stop, .rail-btn, .suggestion, .start-row, .chip-ui { transition: background-color var(--t) var(--ease), border-color var(--t) var(--ease), color var(--t) var(--ease), box-shadow var(--t) var(--ease), transform 160ms var(--ease); }
+.btn:not(:disabled):active, .send:not(:disabled):active, .stop:active, .rail-btn:active, .start-row:active, .chip-ui:active { transform: scale(.97); }
 .icon-btn, .act, .copy, .menu-item, .session, .session-more, .chip button, .crumbs button, .sb-item, .kbd-hint, .tab, .tab-close, .entry, .entry button, .tool, .fs-recent button, .tabs button, .seg button, .back, .skill { transition: background-color var(--t) var(--ease), border-color var(--t) var(--ease), color var(--t) var(--ease), opacity var(--t) var(--ease); }
-:is(.btn, .new-chat, .send, .stop, .rail-btn, .suggestion, .start-row, .chip-ui, .icon-btn, .act, .copy, .menu-item, .session, .session-more, .chip button, .crumbs button, .sb-item, .kbd-hint, .tab, .tab-close, .entry, .entry button, .tool, .fs-recent button, .tabs button, .seg button, .back, .skill):hover { transition-duration: var(--t-in); }
+:is(.btn, .send, .stop, .rail-btn, .suggestion, .start-row, .chip-ui, .icon-btn, .act, .copy, .menu-item, .session, .session-more, .chip button, .crumbs button, .sb-item, .kbd-hint, .tab, .tab-close, .entry, .entry button, .tool, .fs-recent button, .tabs button, .seg button, .back, .skill):hover { transition-duration: var(--t-in); }
 
 /* =================== Rail: the views =================== */
 .rail { grid-row: 1; background: var(--rail); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; border-right: 1px solid var(--line); }
@@ -126,20 +126,13 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 
 /* =================== Chat list =================== */
 .side { grid-row: 1; background: var(--deep); color: var(--deep-ink); display: flex; flex-direction: column; padding: 0 8px 8px; gap: 8px; overflow: hidden; min-height: 0; width: var(--side-w); border-right: 1px solid var(--line); position: relative; font-size: 13px; }
-.side-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; height: var(--tabbar-h); padding-left: 6px; margin: 0 -8px; padding-right: 4px; }
-.wordmark { font: 500 13px/1 var(--font-text); color: var(--deep-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 8px; }
 .side .icon-btn { color: var(--deep-muted); width: 28px; height: 28px; }
 .side .icon-btn svg { width: 17px; height: 17px; }
-.collapse-btn .ic-close { display: none; }
 .side .icon-btn:hover { background: var(--deep-2); color: var(--deep-ink); }
-/* New chat: a hairline button. The conversation and the composer carry the weight, not the list. */
-.new-chat { display: flex; align-items: center; gap: 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--deep-ink); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--deep-ink) 16%, transparent); font-weight: 500; font-size: 13px; padding: 0 6px 0 10px; height: 32px; }
-.new-chat svg { width: 15px; height: 15px; stroke-width: 2; color: var(--brand-text); }
-.new-chat:hover { background: color-mix(in oklab, var(--deep-ink) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--deep-ink) 24%, transparent); }
-.new-chat kbd { margin-left: auto; background: none; box-shadow: none; color: var(--deep-muted); }
-.side-search { position: relative; }
-.side-search svg { position: absolute; left: 9px; top: 50%; translate: 0 -50%; width: 14px; height: 14px; color: var(--deep-muted); pointer-events: none; }
-.side-search input { width: 100%; border: 0; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--deep-ink) 12%, transparent); background: color-mix(in oklab, var(--deep-ink) 3%, var(--deep)); color: var(--deep-ink); border-radius: var(--r-sm); padding: 0 10px 0 28px; height: 30px; font-size: 13px; outline: 0; transition: box-shadow 140ms var(--ease); }
+/* The search box tops the list, in a row as tall as the tab bar and lined up with it. */
+.side-search { position: relative; display: flex; align-items: center; flex: none; height: var(--tabbar-h); margin: 0 -8px; padding: 0 8px; box-shadow: inset 0 -1px var(--line); }
+.side-search svg { position: absolute; left: 17px; top: 50%; translate: 0 -50%; width: 14px; height: 14px; color: var(--deep-muted); pointer-events: none; }
+.side-search input { width: 100%; border: 0; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--deep-ink) 12%, transparent); background: color-mix(in oklab, var(--deep-ink) 3%, var(--deep)); color: var(--deep-ink); border-radius: var(--r-sm); padding: 0 10px 0 28px; height: 26px; font-size: 13px; outline: 0; transition: box-shadow 140ms var(--ease); }
 .side-search input::placeholder { color: var(--deep-muted); }
 .side-search input:focus { box-shadow: inset 0 0 0 1px var(--brand); }
 .sessions { flex: 1; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 1px; margin: 0 -4px; padding: 0 4px 6px; }
@@ -184,6 +177,9 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 .tab-close { display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); margin-left: 2px; }
 .tab-close svg { width: 14px; height: 14px; }
 .tab-close:hover { background: var(--hover); color: var(--ink); }
+/* New chat: a + after the last tab, like a browser's new-tab button. */
+.tab-new { order: 900; align-self: center; margin-left: 4px; }
+.tab-new svg { stroke-width: 2; }
 .tab-fill { flex: 1; order: 901; }
 #panelTab { order: 900; }
 .top-actions { order: 902; display: flex; align-items: center; gap: 4px; padding: 0 6px; }
@@ -738,9 +734,6 @@ details.adv[open] > summary { margin-bottom: 12px; }
   .app.side-open .rail, .app.side-open .side { transform: none; }
   .main { grid-column: 1; }
   .menu-btn { display: inline-grid; }
-  .collapse-btn .ic-hide { display: none; }
-  .collapse-btn .ic-close { display: block; }
-  .new-chat kbd { display: none; }
   .kbd-hint .lbl, .kbd-hint kbd { display: none; }
   .kbd-hint { padding: 0 8px; box-shadow: none; background: none; min-width: 0; }
   .tab.extra, .side-resize { display: none; }
@@ -776,7 +769,7 @@ details.adv[open] > summary { margin-bottom: 12px; }
 @media (pointer: coarse) {
   :root { --status-h: 44px; --tabbar-h: 48px; }
   .icon-btn, .side .icon-btn, .send, .rail-btn { width: 44px; height: 44px; }
-  .act, .menu-item, .session-btn, .btn, .btn.small, .kbd-hint, .stop, .copy, .tabs button, .fs-recent button, .crumbs button, .start-row, .new-chat, .side-search input, .suggestion, .tool > summary, .chip-ui, .queued-msg { min-height: 44px; height: auto; }
+  .act, .menu-item, .session-btn, .btn, .btn.small, .kbd-hint, .stop, .copy, .tabs button, .fs-recent button, .crumbs button, .start-row, .side-search input, .suggestion, .tool > summary, .chip-ui, .queued-msg { min-height: 44px; height: auto; }
   .session-more, .entry button, .tab-close { width: 44px; height: 44px; }
   .tab.extra .tab-close { opacity: 1; }
   .chip button { padding: 8px; }
@@ -786,7 +779,7 @@ details.adv[open] > summary { margin-bottom: 12px; }
 /* Reduced motion: colours still change, nothing moves; a press shows as a deeper tone. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; animation-delay: 0s !important; scroll-behavior: auto !important; }
-  .btn:active, .new-chat:active, .send:active, .stop:active, .rail-btn:active, .suggestion:active, .suggestion:hover, .start-row:active, .chip-ui:active, .switch .track::after { transform: none !important; }
+  .btn:active, .send:active, .stop:active, .rail-btn:active, .suggestion:active, .suggestion:hover, .start-row:active, .chip-ui:active, .switch .track::after { transform: none !important; }
   .switch input:checked + .track::after { transform: translateX(14px) !important; }
   .btn:active, .send:active { filter: brightness(.92); }
 }
@@ -820,6 +813,9 @@ details.adv[open] > summary { margin-bottom: 12px; }
 .job-prompt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink); }
 .quick-add { display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr) auto; gap: 8px; }
 .quick-add .field { font-size: 13px; }
+.safe-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.safe-add .field { font-size: 13px; font-family: var(--font-mono); }
+.safe-list .req-who code { overflow-wrap: anywhere; }
 .swatches { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .swatch { width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--sw); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); padding: 0; }
 .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--ink); }
@@ -876,7 +872,7 @@ details.adv[open] > summary { margin-bottom: 12px; }
 .todo-head small { margin-left: auto; font-weight: 400; font-size: 12px; }
 .todo-card ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
 .todo-card li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.4; }
-.todo-card .box { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--line-strong); border-radius: 4px; display: grid; place-items: center; }
+.todo-card .box { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--line-strong); border-radius: var(--r-sm); display: grid; place-items: center; }
 .todo-card .box svg { width: 12px; height: 12px; stroke-width: 3; }
 .todo-card li.done { color: var(--muted); }
 .todo-card li.done span:last-child { text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--muted) 60%, transparent); }
@@ -1069,3 +1065,9 @@ button.group-label.project.shut .chev { transform: none; }
 .plan .price small { font: 400 12.5px/1 var(--font-text); color: var(--muted); }
 .plan ul { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; color: var(--muted); display: grid; gap: 3px; }
 .panel-body .plans + .fine a, .panel-body .helper .fine a { color: var(--brand-text); }
+
+/* Updates (update.js): a pill in the status bar, and a note for copies that can't update themselves. */
+.sb-item.update-pill { color: var(--brand-text); font-weight: 500; cursor: pointer; }
+.sb-item.update-pill:disabled { cursor: default; }
+.sb-item.update-pill:not(:disabled):hover { color: var(--ink); }
+.update-card { position: fixed; z-index: 40; right: 12px; bottom: calc(var(--status-h) + env(safe-area-inset-bottom) + 10px); width: min(380px, calc(100vw - 24px)); display: grid; gap: 10px; padding: 14px 16px; background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-2); font-size: 13px; }

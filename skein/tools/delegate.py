@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 
 from .. import team
+from . import safe_folders
 from .base import Tool, ToolContext, ToolError
+from .danger import DANGER_MARK
 
 
 def _workdir(args: dict, ctx: ToolContext) -> str:
@@ -20,15 +22,22 @@ def _approval(args: dict, ctx: ToolContext) -> str | None:
     if len(task) > 600:
         task = task[:600] + "..."
     where = _workdir(args, ctx)
+    # A helper can't be kept inside the safe folders, so starting one outside them always asks.
+    mark = "" if safe_folders.allowed(where, ctx.config) else f"{DANGER_MARK}{safe_folders.warning([where])}\n"
     if args.get("mode") == "work":
         return (
-            f"Let {helper.name} ({helper.product}) work in {where}. It can change files and run "
+            f"{mark}Let {helper.name} ({helper.product}) work in {where}. It can change files and run "
             f"commands there on its own.\n\nTask: {task}"
         )
     if helper.always_ask:
         return (
-            f"Ask {helper.name} ({helper.product}) to look into this in {where}. It's told not to "
+            f"{mark}Ask {helper.name} ({helper.product}) to look into this in {where}. It's told not to "
             f"change anything, but {helper.product} can't be locked to read-only.\n\nTask: {task}"
+        )
+    if mark:
+        return (
+            f"{mark}Ask {helper.name} ({helper.product}) to look into this in {where}. It can read "
+            f"files there but not change them.\n\nTask: {task}"
         )
     return None  # look mode is enforced read-only by the helper itself
 

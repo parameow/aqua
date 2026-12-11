@@ -26,6 +26,10 @@ import re
 import sys
 import time
 
+# Newer transformers swap some layers for "hub kernels" downloaded when the model loads. On Windows
+# those need a package (triton) that isn't there, and loading fails. Plain PyTorch is all we need.
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
+
 ASSISTANT = re.compile(r"<\|im_start\|>assistant\n(.*?<\|im_end\|>)", re.DOTALL)
 
 

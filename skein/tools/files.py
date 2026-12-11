@@ -7,6 +7,7 @@ import os
 import re
 from pathlib import Path
 
+from . import safe_folders
 from .base import Tool, ToolContext, ToolError
 
 _SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache"}
@@ -19,10 +20,17 @@ def _resolve(path: str, ctx: ToolContext) -> Path:
     return p.resolve()
 
 
+def _safe(path: str, ctx: ToolContext) -> Path:
+    """The full path, if it's inside the user's safe folders (see safe_folders.py)."""
+    p = _resolve(path, ctx)
+    safe_folders.check(p, ctx.config)
+    return p
+
+
 # --- read_file -------------------------------------------------------------
 
 def _read(args: dict, ctx: ToolContext) -> str:
-    path = _resolve(args["path"], ctx)
+    path = _safe(args["path"], ctx)
     if not path.exists():
         raise ToolError(f"File not found: {path}")
     if path.is_dir():
@@ -64,12 +72,14 @@ read_file_tool = Tool(
 
 def _write_approval(args: dict, ctx: ToolContext) -> str | None:
     path = _resolve(args["path"], ctx)
+    if not safe_folders.allowed(path, ctx.config):
+        return None  # refused when it runs; no point asking
     verb = "Overwrite" if path.exists() else "Create"
     return f"{verb} file {path} ({len(args['content'])} characters)"
 
 
 def _write(args: dict, ctx: ToolContext) -> str:
-    path = _resolve(args["path"], ctx)
+    path = _safe(args["path"], ctx)
     ctx.checkpoint(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(args["content"], encoding="utf-8")
@@ -101,12 +111,14 @@ def _edit_approval(args: dict, ctx: ToolContext) -> str | None:
     from ..display import text_diff
 
     path = _resolve(args["path"], ctx)
+    if not safe_folders.allowed(path, ctx.config):
+        return None  # refused when it runs; no point asking
     lines = text_diff(args["old_text"], args["new_text"], limit=40)
     return f"Edit file {path}:\n" + "\n".join(lines)
 
 
 def _edit(args: dict, ctx: ToolContext) -> str:
-    path = _resolve(args["path"], ctx)
+    path = _safe(args["path"], ctx)
     if not path.exists():
         raise ToolError(f"File not found: {path}")
     text = path.read_text(encoding="utf-8")
@@ -148,21 +160,40 @@ edit_file_tool = Tool(
 
 # --- list_files ------------------------------------------------------------
 
-def _walk(root: Path):
+def _is_link(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    if hasattr(os.path, "isjunction"):  # Python 3.12+
+        return os.path.isjunction(path)
+    # Older Pythons can't spot a Windows junction: see whether the path leads somewhere else.
+    return os.name == "nt" and os.path.normcase(os.path.realpath(path)) != os.path.normcase(os.path.abspath(path))
+
+
+def _leaves(path: Path, config) -> bool:
+    """A link or junction inside a safe folder that points out of them. (os.walk follows
+    Windows junctions even with followlinks off.)"""
+    if not safe_folders.limited(config) or not _is_link(path):
+        return False
+    return not safe_folders.allowed(path, config)
+
+
+def _walk(root: Path, config=None):
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS)
+        here = Path(dirpath)
+        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS and not _leaves(here / d, config))
         for name in sorted(filenames):
-            yield Path(dirpath) / name
+            if not _leaves(here / name, config):
+                yield here / name
 
 
 def _list(args: dict, ctx: ToolContext) -> str:
-    root = _resolve(args.get("path") or ".", ctx)
+    root = _safe(args.get("path") or ".", ctx)
     if not root.is_dir():
         raise ToolError(f"Not a directory: {root}")
     pattern = args.get("pattern")
     limit = 500
     out = []
-    for p in _walk(root):
+    for p in _walk(root, ctx.config):
         rel = p.relative_to(root).as_posix()
         if pattern and not (fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(p.name, pattern)):
             continue
@@ -194,13 +225,13 @@ list_files_tool = Tool(
 # --- search_files ----------------------------------------------------------
 
 def _search(args: dict, ctx: ToolContext) -> str:
-    root = _resolve(args.get("path") or ".", ctx)
+    root = _safe(args.get("path") or ".", ctx)
     try:
         rx = re.compile(args["regex"], 0 if args.get("case_sensitive") else re.IGNORECASE)
     except re.error as e:
         raise ToolError(f"Invalid regex: {e}") from e
     glob = args.get("glob")
-    files = [root] if root.is_file() else _walk(root)
+    files = [root] if root.is_file() else _walk(root, ctx.config)
     hits = []
     for p in files:
         if glob and not fnmatch.fnmatch(p.name, glob):

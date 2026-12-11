@@ -828,7 +828,6 @@
   function modelLabel(c) { return c.provider === "skein" ? "Skein model" : c.model; }
   function renderChrome() {
     const c = S.config;
-    $("wordmark").textContent = BRAND.name;
     $("modelKind").textContent = modelKind(c);
     $("modelPillName").textContent = modelLabel(c);
     $("modelPill").title = `Model: ${modelLabel(c)} (${{ ollama: "runs on this computer", skein: "on Skein Cloud, with your plan" }[c.provider] || (c.claude_from_plan ? "Claude, from your Skein plan" : "Claude, over the internet")}). Click to switch.`;
@@ -1891,6 +1890,7 @@
     try {
       await api("/api/new", {});
       lastError = null;
+      if (panel) closePanel();  // like a browser's +: you land in the new chat
       closeSide();
       await refresh();
       input.focus();
@@ -2112,7 +2112,6 @@
     markRail();
   }
   $("menuBtn").addEventListener("click", toggleSidebar);
-  $("collapseBtn").addEventListener("click", toggleSidebar);
   $("expandBtn").addEventListener("click", toggleSidebar);
   $("newChat").addEventListener("click", newChat);
   // More: the views you open now and then, kept off the rail so it stays short.
@@ -3198,6 +3197,7 @@
     const accent = document.documentElement.dataset.accent || "jade", size = store.get("skein-size", "normal");
     const look = document.documentElement.dataset.look === "silk" ? "silk" : "plain";
     const quick = Object.entries(c.quick_commands || {});
+    const safe = c.safe_folders || [];
     const off = new Set(c.disabled_tools || []);
     return `<section class="setting"><span class="lbl">Appearance</span>
         <div class="seg compact" style="--n:3" role="group" aria-label="Theme">${seg("theme", theme, [["light", "Light", "", "sun"], ["dark", "Dark", "", "moon"], ["system", "System", "", "monitor"]])}</div>
@@ -3219,6 +3219,7 @@
         ${sw("setThink", c.show_thinking, "Show its reasoning", isOpen ? "For models that think, such as Qwen 3 and the Skein model. Kept above each reply." : "A summary of Claude's thinking, kept above each reply.")}
         ${sw("setWeb", c.web_tools && !isOpen, "Search and read the web", isOpen ? "Needs Claude. Open models can't search the web here." : "", isOpen)}
         ${sw("setNotify", notifyOn, "Notify me when a long reply finishes", "While this window is in the background")}
+        ${sw("setUpdates", c.update_check !== false, "Check for updates", "Once a day. When there's a new version, the status bar offers to install it.")}
       </section>
       <section class="setting"><label class="lbl" for="personalityField">Personality</label>
         <select class="field" id="personalityField">${(S.personalities || ["default"]).map((n) => `<option value="${esc(n)}"${c.personality === n ? " selected" : ""}>${esc(PERSONALITY[n] ? PERSONALITY[n][0] : n)}</option>`).join("")}</select>
@@ -3237,6 +3238,13 @@
       <section class="setting"><span class="lbl">Working folder</span>
         <div class="fs-row" style="margin:0"><code class="field" style="font-family:var(--font-mono);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(S.cwd_display)}</code><button class="btn" type="button" data-change-folder>Change…</button></div>
         <p class="fine">Each chat keeps its own folder. A new chat starts in the last one you picked.</p></section>
+      <section class="setting"><span class="lbl">Safe folders</span>
+        <p class="fine">Keep ${esc(BRAND.name)} to the folders you list here: it won't open, change or search files anywhere else. Leave the list empty for no limit.</p>
+        ${safe.length ? `<div class="quick-list safe-list">${safe.map((f, i) => `<div class="req"><span class="req-who"><code>${esc(f)}</code></span><button class="btn ghost small" type="button" data-safe-remove="${i}">Remove</button></div>`).join("")}</div>`
+          : `<p class="fine">No limit right now. ${esc(BRAND.name)} can use any file your account can.</p>`}
+        <form class="safe-add" data-safe-add><input class="field" name="path" placeholder="Full path, e.g. ${esc(S.cwd || "")}" spellcheck="false" autocomplete="off" aria-label="Folder to add"><button class="btn" type="submit">${icon("plus")}Add</button></form>
+        ${safe.length && S.cwd_safe === false ? `<p class="fine">Your working folder isn't one of these, so every command there will ask you first.</p>` : ""}
+        <p class="fine">${esc(BRAND.name)}'s own folder (<code>${esc(S.skein_home || "~/.skein")}</code>) is always allowed. Commands and helpers are different: they can reach any folder, so this can't lock them in. Instead, one that works outside these folders always asks you first, even when ${esc(BRAND.name)} isn't asking about anything else. Think of it as a guard rail, not a locked door.</p></section>
       <details class="adv"${isOllama ? " open" : ""}><summary>${icon("chev").replace("<svg", '<svg class="chev"')}Local model (Ollama)</summary>
         <div class="two">
           <label class="setting"><span class="lbl">Ollama address</span><input class="field" id="setHost" value="${esc(c.ollama_host)}" spellcheck="false" data-setting="ollama_host"></label>
@@ -3340,6 +3348,7 @@
     else if (t.id === "setLearn") applySetting({ learning_reviews: t.checked }, t.checked ? `${BRAND.name} will learn from your chats in the background.` : "Background learning is off.");
     else if (t.id === "setThink") applySetting({ show_thinking: t.checked }, t.checked ? "Its reasoning will show above each reply." : "Reasoning hidden.");
     else if (t.id === "acctClaude") applySetting({ claude_from_plan: t.checked }, t.checked ? "Claude now comes from your Skein plan. Started a new chat." : "Claude now uses your own Anthropic account. Started a new chat.");
+    else if (t.id === "setUpdates") applySetting({ update_check: t.checked }, t.checked ? `${BRAND.name} will check for updates once a day.` : "Update checks are off.");
     else if (t.id === "setWeb") applySetting({ web_tools: t.checked }, t.checked ? "Web search on. It applies from your next new chat." : "Web search off. It applies from your next new chat.");
     else if (t.id === "setNotify") {
       let on = t.checked;
@@ -3438,6 +3447,13 @@
     const sz = t.closest("button[data-size]");
     if (sz) { setLook("size", sz.dataset.size); return; }
     if (t.closest("[data-soul-save]")) { applySetting({ soul: $("soulBox").value }, $("soulBox").value.trim() ? "Saved. Your instructions apply from your next new chat." : "Instructions cleared."); return; }
+    const sr = t.closest("[data-safe-remove]");
+    if (sr) {
+      const safe = [...(S.config.safe_folders || [])];
+      const [gone] = safe.splice(Number(sr.dataset.safeRemove), 1);
+      applySetting({ safe_folders: safe }, safe.length ? `Removed ${gone}.` : `Removed ${gone}. No safe folders now, so there's no limit.`);
+      return;
+    }
     const qr = t.closest("[data-quick-remove]");
     if (qr) {
       const q = { ...(S.config.quick_commands || {}) };
@@ -3540,6 +3556,20 @@
       } catch (err) { $("schedError").textContent = err.message; }
       return;
     }
+    const sa = e.target.closest("[data-safe-add]");
+    if (sa) {
+      e.preventDefault();
+      const field = sa.elements.path, path = field.value.trim();
+      if (!path) { field.focus(); return; }
+      // Not applySetting: a typo in the path shouldn't wipe what you typed.
+      try {
+        await api("/api/settings", { safe_folders: [...(S.config.safe_folders || []), path] });
+        await refresh();
+        renderPanel();
+        toast(`Added. ${BRAND.name} will only use files in your safe folders.`);
+      } catch (err) { toast(err.message, 6000); field.focus(); }
+      return;
+    }
     const qa = e.target.closest("[data-quick-add]");
     if (qa) {
       e.preventDefault();
@@ -3564,7 +3594,7 @@
   syncLogo();
   showTheme();
   thread.classList.toggle("wrap-code", store.get("skein-wrap", false));
-  $("newChatKbd").textContent = IS_MAC ? "⌥ N" : "Alt N";
+  $("newChat").title = `New chat (${IS_MAC ? "⌥N" : "Alt+N"})`;
   input.placeholder = BRAND.placeholder || `Message ${BRAND.name}`;
   document.title = BRAND.name;
   if (!TOKEN && IS_PHONE_LINK) {
