@@ -35,7 +35,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .. import __version__, team
-from .. import billing, doctor, documents, own_model, starter_skills, training
+from .. import billing, cloud, doctor, documents, own_model, starter_skills, training
 from .. import updates as skein_updates  # "updates" is a common parameter name here
 from ..background import RESERVED_COMMANDS, Background
 from ..config import SOUL_LIMIT, Config
@@ -318,12 +318,10 @@ class App:
         self.phone: PhoneAccess | None = None
 
     def _client_for(self):
-        if self.config.provider == "ollama":
+        if self.config.open_model:
             return None
         if self._client is None:
-            import anthropic
-
-            self._client = anthropic.Anthropic()
+            self._client = cloud.claude_client(self.config)
         return self._client
 
     def _make_agent(self, session: Session | None = None):
@@ -659,8 +657,11 @@ class App:
             elif self.config.soul_path.exists():
                 self.config.soul_path.unlink()
         restart = False
-        if updates.get("provider") in ("anthropic", "ollama") and updates["provider"] != self.config.provider:
+        if updates.get("provider") in ("anthropic", "ollama", "skein") and updates["provider"] != self.config.provider:
             allowed["provider"] = updates["provider"]
+            restart = True
+        if isinstance(updates.get("claude_from_plan"), bool) and updates["claude_from_plan"] != self.config.claude_from_plan:
+            allowed["claude_from_plan"] = updates["claude_from_plan"]
             restart = True
         model = updates.get("model")
         if isinstance(model, str) and model.strip():
@@ -672,11 +673,39 @@ class App:
         if restart and self.running:
             raise Busy()
         self.config.save_overrides(allowed)
+        if "claude_from_plan" in allowed:
+            self._client = None  # Claude now comes from somewhere else
         backend = getattr(self.agent, "backend", None)
         if "ollama_host" in allowed and backend is not None and hasattr(backend, "host"):
             backend.host = allowed["ollama_host"]
         if restart:
             self.new_session()
+
+    # -- Skein account ---------------------------------------------------------------
+
+    def account_state(self) -> dict:
+        return cloud.state(self.config)
+
+    def account_action(self, body: dict) -> dict:
+        if body.get("forget") is True:
+            if self.running and cloud.using(self.config):
+                raise Busy()
+            cloud.forget_key(self.config)
+            self._client = None
+            if cloud.using(self.config):  # nothing to use it with any more
+                self.config.save_overrides({"provider": "anthropic" if self.config.provider == "skein"
+                                            else self.config.provider, "claude_from_plan": False})
+                self.new_session()
+            return self.account_state()
+        key = cloud.check_key_text(body.get("key"))
+        if cloud.base_url(self.config):
+            try:
+                cloud.usage(self.config, key)
+            except cloud.CloudError as e:
+                raise ValueError(str(e)) from None
+        cloud.save_key(self.config, key)
+        self._client = None
+        return self.account_state()
 
     # -- Telegram, Discord and scheduled tasks ---------------------------------------
 
@@ -926,12 +955,13 @@ class App:
     def state(self) -> dict:
         agent = self.agent
         cfg = self.config
-        limit = cfg.ollama_num_ctx if cfg.provider == "ollama" else next(
+        limit = {"ollama": cfg.ollama_num_ctx, "skein": cloud.CONTEXT}.get(cfg.provider) or next(
             (m["context"] for m in CLAUDE_MODELS if m["name"] == cfg.model), None)
         return {
             "version": skein_updates.current_version(),
             "config": {
                 "provider": cfg.provider,
+                "claude_from_plan": cfg.claude_from_plan,
                 "model": cfg.active_model,
                 "claude_model": cfg.model,
                 "ollama_model": cfg.ollama_model,
@@ -963,7 +993,7 @@ class App:
             "usage": dict(agent.usage),
             "context": {"tokens": agent.context_tokens, "limit": limit},
             "price": next((m["price"] for m in CLAUDE_MODELS if m["name"] == cfg.model), None)
-            if cfg.provider != "ollama" else None,
+            if not cfg.open_model else None,
             "session": {"id": agent.session.id, "title": agent.session.title, "source": agent.session.source},
             "items": display_items(agent.session.messages, agent.session.tool_times,
                                    agent.session.thinking, agent.checkpoints.states(),
@@ -1262,6 +1292,8 @@ def make_handler(app: App, token: str, port: int, for_phones: bool = False):
                     return self._json(app.gateway_state())
                 if url.path == "/api/schedules":
                     return self._json(app.schedules_state())
+                if url.path == "/api/account":
+                    return self._json(app.account_state())
                 if url.path == "/api/billing":
                     return self._json(app.billing_state())
                 if url.path == "/api/doctor":
@@ -1299,6 +1331,8 @@ def make_handler(app: App, token: str, port: int, for_phones: bool = False):
                     return self._json(app.phone_action(url.path.rsplit("/", 1)[1], self._body()))
                 except ValueError as e:
                     return self._error(400, str(e))
+            if url.path == "/api/account" and for_phones:
+                return self._error(403, "Your Skein key is managed from the computer")
             try:
                 body = self._body(MAX_CHAT_BODY if url.path in ("/api/chat", "/api/extract") else 1_000_000)
             except ValueError as e:
@@ -1443,6 +1477,8 @@ def make_handler(app: App, token: str, port: int, for_phones: bool = False):
             if path == "/api/cwd":
                 folder = app.set_cwd(str(body.get("path") or ""))
                 return self._json({"ok": True, "cwd": str(folder), "cwd_display": display_path(folder)})
+            if path == "/api/account":
+                return self._json(app.account_action(body))
             if path == "/api/extract":
                 name = str(body.get("name") or "")
                 try:

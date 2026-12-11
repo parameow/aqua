@@ -53,12 +53,12 @@ class Agent:
     ):
         self.config = config
         self.client = client
-        if backend is None and config.provider == "ollama":
+        if backend is None and config.open_model:
             from .ollama import OllamaBackend
 
-            backend = OllamaBackend(config)
+            backend = OllamaBackend(config, cloud=config.provider == "skein")
         self.backend = backend
-        if config.provider == "ollama":
+        if config.open_model:
             # Local models have small context windows: keep tool output short.
             config.max_tool_output = min(config.max_tool_output, 8000)
         self.ui = ui
@@ -113,7 +113,7 @@ class Agent:
     @property
     def web_enabled(self) -> bool:
         cfg = self.config
-        return cfg.web_tools and cfg.tool_enabled("web") and cfg.provider != "ollama"
+        return cfg.web_tools and cfg.tool_enabled("web") and not cfg.open_model
 
     # -- approvals ------------------------------------------------------------
 
@@ -198,7 +198,7 @@ class Agent:
 
     def _check_budget(self) -> None:
         """Before each Claude request: stop if it would pass the month's limit."""
-        if self.config.provider == "ollama":
+        if self.config.open_model:
             return
         warning = billing.check(self.config, self._last_cost)
         if warning:
@@ -208,7 +208,7 @@ class Agent:
         u = getattr(response, "usage", None)
         if u is None:
             return
-        if self.config.provider != "ollama":
+        if not self.config.open_model:
             this = {"input": getattr(u, "input_tokens", 0) or 0, "output": getattr(u, "output_tokens", 0) or 0,
                     "cache_read": getattr(u, "cache_read_input_tokens", 0) or 0,
                     "cache_write": getattr(u, "cache_creation_input_tokens", 0) or 0}

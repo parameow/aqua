@@ -1047,6 +1047,25 @@ button.group-label.project.shut .chev { transform: none; }
 .bubble details.att summary small { margin-left: auto; color: var(--muted); }
 .bubble details.att pre { margin: 0; padding: 8px 10px; border-top: 1px solid var(--line); max-height: 320px; overflow: auto; font: 12px/1.5 var(--font-mono); white-space: pre-wrap; }
 
+/* Skein account: the plan's allowances and the plans */
+.acct-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; margin-top: 6px; }
+.acct-row span:last-child { font-variant-numeric: tabular-nums; color: var(--muted); }
+.acct-plan .meter { margin: 2px 0 0; }
+.acct-plan .actions { align-items: center; }
+.acct-plan .actions a { font-size: 13px; color: var(--brand-text); }
+.acct-plan .actions .fine { display: inline-flex; align-items: center; gap: 4px; }
+.acct-plan .actions .fine svg { width: 14px; height: 14px; }
+.notice-line { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--accent-text); margin: 0 0 10px; }
+.notice-line svg { width: 16px; height: 16px; flex: none; }
+.plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0 0 12px; }
+.plan { border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); padding: 12px 14px; display: grid; gap: 4px; align-content: start; }
+.plan.current { border-color: color-mix(in srgb, var(--brand) 60%, var(--line)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 35%, transparent); }
+.plan strong { font: 500 15px/1.2 var(--font-display); }
+.plan .price { font: 500 22px/1.2 var(--font-display); font-variant-numeric: tabular-nums; }
+.plan .price small { font: 400 12.5px/1 var(--font-text); color: var(--muted); }
+.plan ul { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; color: var(--muted); display: grid; gap: 3px; }
+.panel-body .plans + .fine a, .panel-body .helper .fine a { color: var(--brand-text); }
+
 /* Updates (update.js): a pill in the status bar, and a note for copies that can't update themselves. */
 .sb-item.update-pill { color: var(--brand-text); font-weight: 500; cursor: pointer; }
 .sb-item.update-pill:disabled { cursor: default; }

@@ -44,6 +44,7 @@
   // ---- icons ----
   const P = {
     terminal: '<path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14M13 14h3"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M16 7l3 3M14 9l2 2"/>',
     file: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/>',
     filePlus: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M12.5 11v6M9.5 14h6"/>',
     pencil: '<path d="M5 19l1-4L16 5l3 3L9 18z"/><path d="M14 7l3 3"/>',
@@ -268,12 +269,11 @@
       `<button class="start-row" type="button" data-open="${esc(r.id)}" title="${esc(r.snippet || r.title)}">${icon(isPinned(r.id) ? "pin" : "chat")}<span>${esc(r.title)}</span><span class="meta">${esc(dayGroup(r.updated || 0))}</span></button>`).join("");
     const fresh = !thread.querySelector(".welcome");
     const c = S.config;
-    const local = c.provider === "ollama";
     const ask = c.approvals !== "auto";
     // The facts that decide what happens next, each one a switch.
     const facts = `<div class="start-facts">
         <button class="chip-ui" type="button" data-start="folder" title="Working folder: ${esc(S.cwd || "")}. Click to change.">${icon("folder")}<span class="mono">${esc(S.cwd_display || "~")}</span></button>
-        <button class="chip-ui" type="button" data-fact="model" title="Switch model">${icon("cube")}<span class="mono">${esc(c.model)}</span><span class="soft">${local ? "on this PC" : "Claude"}</span></button>
+        <button class="chip-ui" type="button" data-fact="model" title="Switch model">${icon("cube")}<span class="mono">${esc(modelLabel(c))}</span><span class="soft">${esc(modelKind(c))}</span></button>
         <button class="chip-ui${ask ? "" : " warn"}" type="button" data-fact="safety" title="${ask ? "Click to let it act on its own" : "Click to make it ask first"}"><span class="dot"></span><span>${ask ? "Asks before it acts" : "Acts without asking"}</span></button>
       </div>`;
     return `<section class="welcome${fresh ? " enter" : ""}">
@@ -823,12 +823,14 @@
     $("stateText").textContent = text;
   }
 
+  // Where the model runs, in a word or two, and its name as people know it.
+  function modelKind(c) { return { ollama: "on this PC", skein: "Skein Cloud" }[c.provider] || (c.claude_from_plan ? "Claude · plan" : "Claude"); }
+  function modelLabel(c) { return c.provider === "skein" ? "Skein model" : c.model; }
   function renderChrome() {
     const c = S.config;
-    const local = c.provider === "ollama";
-    $("modelKind").textContent = local ? "on this PC" : "Claude";
-    $("modelPillName").textContent = c.model;
-    $("modelPill").title = `Model: ${c.model} (${local ? "runs on this computer" : "Claude, over the internet"}). Click to switch.`;
+    $("modelKind").textContent = modelKind(c);
+    $("modelPillName").textContent = modelLabel(c);
+    $("modelPill").title = `Model: ${modelLabel(c)} (${{ ollama: "runs on this computer", skein: "on Skein Cloud, with your plan" }[c.provider] || (c.claude_from_plan ? "Claude, from your Skein plan" : "Claude, over the internet")}). Click to switch.`;
     $("folderName").textContent = S.cwd_display.split(/[\\/]/).filter(Boolean).pop() || S.cwd_display;
     $("folderPill").title = `Working folder: ${S.cwd}. Click to change.`;
     const ask = c.approvals !== "auto";
@@ -842,7 +844,7 @@
     $("chatTitle").textContent = S.session.title || "New chat";
     const ctx = S.context || {};
     const pct = ctx.limit ? Math.min(100, Math.round((ctx.tokens / ctx.limit) * 100)) : 0;
-    const cost = costOf(S.usage);
+    const cost = costOf(S.usage), local = S.config.provider !== "anthropic";
     $("usagePill").hidden = !ctx.tokens;
     $("ctxBar").firstElementChild.style.width = `${Math.max(pct, ctx.tokens ? 2 : 0)}%`;
     $("ctxBar").classList.toggle("high", pct >= 80);
@@ -2119,6 +2121,7 @@
     ["skills", "book", "Skills", "Ways of doing things it has learned"],
     ["model", "cube", "Your own model", "Train a model on answers you liked"],
     ["billing", "coin", "Billing", "What Claude has cost you, and a monthly limit"],
+    ["account", "key", "Skein account", "Your plan, the Skein model and Claude"],
   ];
   $("moreBtn").addEventListener("click", (e) => {
     if (menu?.anchor === e.currentTarget) { closeMenu(); return; }
@@ -2205,7 +2208,7 @@
       <span class="total">Tokens sent</span><span class="total">${(u.input || 0).toLocaleString()}</span>
       ${row("Tokens written", u.output)}${row("Read from cache", u.cache_read)}${row("Written to cache", u.cache_write)}
       ${cost != null ? `<span class="total"><strong>Estimated cost</strong></span><span class="total"><strong>${fmtCost(cost)}</strong></span>` : ""}</div>
-      <p class="fine" style="padding:0 12px 8px;max-width:300px">${S.config.provider === "ollama" ? "Runs on this computer, so it's free. When the context is nearly full, start a new chat or raise the context size in Settings." : "Counted since this chat was opened, at list prices. Your bill is the final word."}</p>
+      <p class="fine" style="padding:0 12px 8px;max-width:300px">${{ ollama: "Runs on this computer, so it's free. When the context is nearly full, start a new chat or raise the context size in Settings.", skein: "Counts against your Skein plan's daily allowance. See what's left on the Skein account page." }[S.config.provider] || (S.config.claude_from_plan ? "Paid from your Skein plan's Claude allowance, at list prices." : "Counted since this chat was opened, at list prices. Your bill is the final word.")}</p>
       <button class="menu-item" type="button" data-open="billing">${icon("coin")}<span class="mi-main">Billing<small>All your spending and a monthly limit</small></span></button>`, (b) => openPanel(b.dataset.open), { alignRight: true });
   });
 
@@ -2224,7 +2227,8 @@
     try { m = await loadModels(); } catch (e) { closeMenu(); toast(e.message); return; }
     if (!menu) return;
     const cur = (prov, name) => c.provider === prov && c.model === name;
-    let html = `<div class="menu-label">On this computer · Ollama</div>`;
+    let html = `<div class="menu-label">Skein Cloud · with a Skein plan</div><button class="menu-item${c.provider === "skein" ? " current" : ""}" type="button" data-provider="skein" data-model="skein">${icon("key")}<span class="mi-main"><span>Skein model</span><small>Free to start, nothing to install</small></span><span class="mi-side">${c.provider === "skein" ? icon("check") : ""}</span></button>`;
+    html += `<hr><div class="menu-label">On this computer · Ollama</div>`;
     if (!m.ollama.available) {
       html += `<p class="fine" style="padding:4px 10px 8px">Ollama isn't running at ${esc(m.ollama.host)}. Start Ollama, then try again.</p>`;
     } else if (!m.ollama.models.length) {
@@ -2236,7 +2240,7 @@
         return `<button class="menu-item${on ? " current" : ""}" type="button" data-provider="ollama" data-model="${esc(x.name)}">${icon("monitor")}<span class="mi-main"><code>${esc(x.name)}</code><small>${esc(bits)}</small></span><span class="mi-side">${on ? icon("check") : ""}</span></button>`;
       }).join("");
     }
-    html += `<hr><div class="menu-label">Claude · needs an API key</div>` + m.claude.map((x) => {
+    html += `<hr><div class="menu-label">Claude · ${c.claude_from_plan ? "from your Skein plan" : "needs an API key"}</div>` + m.claude.map((x) => {
       const on = cur("anthropic", x.name);
       return `<button class="menu-item${on ? " current" : ""}" type="button" data-provider="anthropic" data-model="${esc(x.name)}">${icon("cube")}<span class="mi-main"><span>${esc(x.label)}</span><small>${esc(x.note)}</small></span><span class="mi-side">${on ? icon("check") : ""}</span></button>`;
     }).join("");
@@ -2245,13 +2249,14 @@
     openMenu(anchorEl, html, async (b) => {
       if (b.hasAttribute("data-more-settings")) { openPanel("settings"); return; }
       const provider = b.dataset.provider, model = b.dataset.model;
-      if (provider === c.provider && model === c.model) return;
+      if (provider === c.provider && (provider === "skein" || model === c.model)) return;
       if (S.running) { toast(`${BRAND.name} is busy. Stop it first.`); return; }
+      if (provider === "skein" && !(await skeinReady())) return;
       const hadChat = (S.items || []).length > 0;
       try {
-        await api("/api/settings", { provider, model });
+        await api("/api/settings", provider === "skein" ? { provider } : { provider, model });
         await refresh();
-        toast(`Switched to ${model}.${hadChat ? " Started a new chat." : ""}`);
+        toast(`Switched to ${modelLabel(S.config)}.${hadChat ? " Started a new chat." : ""}`);
       } catch (e) { toast(e.message); }
     });
   }
@@ -2534,7 +2539,7 @@
     markRail();
     if (was) (document.querySelector(`.rail [data-panel="${was}"]`) || $("moreBtn")).focus({ preventScroll: true });
   }
-  const PANEL_TABS = { team: ["team", "Team"], memory: ["bulb", "Memory"], skills: ["book", "Skills"], scheduled: ["clock", "Scheduled"], connections: ["plug", "Connections"], model: ["cube", "Your model"], billing: ["coin", "Billing"], settings: ["sliders", "Settings"] };
+  const PANEL_TABS = { team: ["team", "Team"], memory: ["bulb", "Memory"], skills: ["book", "Skills"], scheduled: ["clock", "Scheduled"], connections: ["plug", "Connections"], model: ["cube", "Your model"], billing: ["coin", "Billing"], account: ["key", "Account"], settings: ["sliders", "Settings"] };
   document.querySelectorAll("[data-panel]").forEach((b) => b.addEventListener("click", () => (panel === b.dataset.panel ? closePanel() : openPanel(b.dataset.panel))));
   $("panelClose").addEventListener("click", closePanel);
   $("panelTabClose").addEventListener("click", (e) => { e.stopPropagation(); closePanel(); });
@@ -2821,6 +2826,58 @@
   }
   // ---- billing ----
   let billState = null;
+  // =====================================================================
+  // Skein account: the key for Skein Cloud, what the plan has left, and the plans
+  // =====================================================================
+  let acctState = null, acctEditing = false;
+  const PLANS = [
+    ["Free", 0, ["Skein model: 100,000 tokens a day, about 20 questions", "Use your own Claude, ChatGPT or Antigravity"]],
+    ["Plus", 10, ["Skein model: 2 million tokens a day", "$3 of Claude a month included"]],
+    ["Pro", 50, ["Skein model: 5 million tokens a day", "$25 of Claude a month included"]],
+    ["Max", 100, ["Skein model: 10 million tokens a day", "$60 of Claude a month included"]],
+  ];
+  // Before switching to the Skein model: is there a key to use it with?
+  async function skeinReady() {
+    try { acctState = await api("/api/account"); } catch (e) { toast(e.message); return false; }
+    if (!acctState.open) { toast("Skein Cloud isn't open yet. It's coming soon."); return false; }
+    if (!acctState.has_key) { openPanel("account"); toast("Add your Skein key first. The free one is enough to start."); return false; }
+    return true;
+  }
+  const tokens = (n) => n >= 1e6 ? `${+(n / 1e6).toFixed(1)} million` : (n || 0).toLocaleString();
+  const when = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }); };
+  async function accountBody(body) {
+    if (!acctState) body.innerHTML = '<p class="empty">Checking your plan…</p>';
+    try { acctState = await api("/api/account"); } catch (e) { body.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    if (panel !== "account") return;
+    const a = acctState, u = a.usage, c = S.config, link = (href, text) => href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${text}</a>` : "";
+    const meter = (part, whole, label) => `<div class="meter${whole && part / whole >= 0.8 ? " full" : ""}" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${whole ? Math.min(100, Math.round(100 * part / whole)) : 0}"><i style="width:${whole ? Math.min(100, (100 * part) / whole) : 0}%"></i></div>`;
+    const keyForm = `<form class="bill-form" id="acctForm"><label class="lbl">Your Skein key<input class="field" id="acctKey" type="password" autocomplete="off" spellcheck="false" maxlength="200" placeholder="Paste the key from your email"></label><button class="btn small primary" type="submit">Save</button>${a.has_key ? '<button class="btn small ghost" type="button" data-acct-cancel>Cancel</button>' : ""}</form>`;
+    let plan = "";
+    if (u) {
+      const cl = u.claude || {};
+      plan = `<section class="helper acct-plan">
+        <div class="helper-head"><span class="hn"><strong>${esc(u.plan)} plan</strong><span class="maker">Key ${esc(a.key_hint)}</span></span></div>
+        <div class="acct-row"><span>Skein model today</span><span>${tokens(u.used)} of ${tokens(u.allowance)} tokens</span></div>
+        ${meter(u.used, u.allowance, "Skein model used today")}
+        <p class="fine">Starts again ${esc(when(u.resets_at))}.</p>
+        <div class="acct-row"><span>Claude this month</span><span>${cl.allowance ? `${money(cl.spent || 0)} of ${money(cl.allowance)}` : "Not included"}</span></div>
+        ${cl.allowance ? meter(cl.spent || 0, cl.allowance, "Claude used this month") : `<p class="fine">Use your own Claude account, or move to a plan that includes Claude.</p>`}
+        <div class="actions">
+          ${c.provider === "skein" ? `<span class="fine">${icon("check")} Using the Skein model</span>` : `<button class="btn small primary" type="button" data-provider="skein">Use the Skein model</button>`}
+          ${link(a.links.plans, "Change plan")}
+        </div>
+        ${cl.allowance ? `<div class="row-switch"><span>Use Claude from my plan<small>Instead of your own Anthropic account. Pick a Claude model from the model menu.</small></span><label class="switch"><input type="checkbox" id="acctClaude" ${c.claude_from_plan ? "checked" : ""}><span class="track"></span><span class="sr">Use Claude from my plan</span></label></div>` : ""}
+      </section>`;
+    }
+    const keyPart = !a.open ? "" : (!a.has_key || acctEditing ? `<section class="helper">${keyForm}<p class="fine">${a.links.get_key ? `No key yet? ${link(a.links.get_key, "Get a free one")}: it takes a minute and needs only an email address.` : "Keys come by email when you pick a plan."}</p></section>`
+      : `${a.error ? `<p class="notice-line">${icon("alert")}${esc(a.error)}</p>` : ""}${plan}<div class="actions"><button class="btn small ghost" type="button" data-acct-change>Use a different key</button><button class="btn small ghost" type="button" data-acct-forget>Forget this key</button></div>`);
+    body.innerHTML = `<p class="sub">One key for the Skein model, and for Claude on plans that include it. Nothing to install and no other accounts. Everything else in ${esc(BRAND.name)} stays free.</p>
+      ${a.open ? "" : `<section class="helper"><div class="helper-head"><span class="hn"><strong>Skein Cloud opens soon</strong><span class="maker">Until then, use Claude with your own account or a free model on this computer.</span></span></div></section>`}
+      ${keyPart}
+      <h3 class="bill-h">Plans</h3>
+      <div class="plans">${PLANS.map(([name, price, perks]) => `<div class="plan${u && u.plan === name ? " current" : ""}"><strong>${name}</strong><span class="price">$${price}${price ? "<small>/month</small>" : ""}</span><ul>${perks.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${u && u.plan === name ? '<span class="fine">Your plan</span>' : ""}</div>`).join("")}</div>
+      <p class="fine">Every plan includes the whole app: helpers, Telegram and Discord, scheduled tasks and your own trained model. Claude is charged at Anthropic's list prices against your plan's allowance. ${link(a.links.plans, "See plans")}</p>`;
+  }
   const money = (d) => (d >= 100 ? `$${Math.round(d).toLocaleString()}` : `$${(d || 0).toFixed(2)}`);
   const dayLabel = (iso, opts) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, opts);
   async function billingBody(body) {
@@ -2898,7 +2955,21 @@
       renderPanel();
     } catch (err) { toast(err.message, 6000); }
   }
-  $("panelBody").addEventListener("submit", (e) => {
+  $("panelBody").addEventListener("submit", async (e) => {
+    if (e.target.id === "acctForm") {
+      e.preventDefault();
+      const key = $("acctKey").value.trim();
+      if (!key) { $("acctKey").focus(); return; }
+      const btn = e.target.querySelector("button[type=submit]");
+      btn.disabled = true;
+      try {
+        acctState = await api("/api/account", { key });
+        acctEditing = false;
+        toast(acctState.usage ? `Key saved. You're on the ${acctState.usage.plan} plan.` : "Key saved.");
+        renderPanel();
+      } catch (err) { btn.disabled = false; toast(err.message, 6000); }
+      return;
+    }
     if (e.target.id !== "billForm") return;
     e.preventDefault();
     const raw = $("billLimit").value.trim();
@@ -3117,7 +3188,7 @@
   }
   function settingsBody() {
     const c = S.config;
-    const isOllama = c.provider === "ollama";
+    const isOllama = c.provider === "ollama", isOpen = isOllama || c.provider === "skein";
     const theme = getTheme();
     const notifyOn = store.get("skein-notify", false) && "Notification" in window && Notification.permission === "granted";
     const models = modelsCache ? (isOllama ? modelsCache.ollama.models.map((m) => m.name) : modelsCache.claude.map((m) => m.name)) : (isOllama ? ["qwen3:8b", "qwen3:4b", "qwen3:14b"] : ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
@@ -3134,19 +3205,19 @@
         <div class="swatches" role="group" aria-label="Accent colour">${ACCENTS.map(([k, label, col]) => `<button type="button" class="swatch" data-accent="${k}" aria-pressed="${accent === k}" title="${label}" style="--sw:${col}"><span class="sr">${label}</span></button>`).join("")}<span class="fine">Accent colour</span></div>
         <div class="seg compact" style="--n:4" role="group" aria-label="Text size">${seg("size", size, [["small", "Small"], ["normal", "Normal"], ["large", "Large"], ["larger", "Larger"]])}</div></section>
       <section class="setting"><span class="lbl">Brain</span>
-        <div class="seg" role="group" aria-label="Model source">${seg("provider", c.provider, [["ollama", "On this PC", "Free, private, via Ollama"], ["anthropic", "Claude", "Smartest, needs an API key"]])}</div></section>
-      <section class="setting"><label class="lbl" for="modelField">Model</label>
+        <div class="seg" style="--n:3" role="group" aria-label="Model source">${seg("provider", c.provider, [["skein", "Skein model", "Hosted, with a Skein plan"], ["ollama", "On this PC", "Free, private, via Ollama"], ["anthropic", "Claude", c.claude_from_plan ? "From your Skein plan" : "Smartest, needs an API key"]])}</div></section>
+      ${c.provider === "skein" ? `<section class="setting"><p class="fine">The Skein model runs on Skein Cloud and counts against your plan's daily allowance. <a href="#" data-open-account>See your plan</a>.</p></section>` : `<section class="setting"><label class="lbl" for="modelField">Model</label>
         <div class="fs-row" style="margin:0"><input class="field" id="modelField" value="${esc(isOllama ? c.ollama_model : c.claude_model)}" list="modelList" spellcheck="false" data-setting="model"><button class="btn" type="button" data-browse-models>Browse</button></div>
         <datalist id="modelList">${models.map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
-        <p class="fine">${isOllama ? "Download other models with <code>ollama pull name</code> first." : "Sonnet and Haiku cost less than Opus."} Press Enter to switch.</p></section>
-      ${isOllama ? "" : `<section class="setting"><span class="lbl">Effort</span>
+        <p class="fine">${isOllama ? "Download other models with <code>ollama pull name</code> first." : "Sonnet and Haiku cost less than Opus."} Press Enter to switch.</p></section>`}
+      ${isOpen ? "" : `<section class="setting"><span class="lbl">Effort</span>
         <div class="seg compact" style="--n:5" role="group" aria-label="Effort">${seg("effort", c.effort, [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Higher"], ["max", "Max"]])}</div>
         <p class="fine">Higher effort thinks longer and costs more.</p></section>`}
       <section class="setting">
         ${sw("setAsk", c.approvals !== "auto", "Ask before running commands or changing files")}
         ${sw("setLearn", c.learning_reviews !== false, "Learn in the background", "Every so often it looks back over the chat and updates its memory and skills. Uses a little extra model time.")}
-        ${sw("setThink", c.show_thinking, "Show its reasoning", isOllama ? "For models that think, such as Qwen 3. Kept above each reply." : "A summary of Claude's thinking, kept above each reply.")}
-        ${sw("setWeb", c.web_tools && !isOllama, "Search and read the web", isOllama ? "Needs Claude. Local models can't search the web here." : "", isOllama)}
+        ${sw("setThink", c.show_thinking, "Show its reasoning", isOpen ? "For models that think, such as Qwen 3 and the Skein model. Kept above each reply." : "A summary of Claude's thinking, kept above each reply.")}
+        ${sw("setWeb", c.web_tools && !isOpen, "Search and read the web", isOpen ? "Needs Claude. Open models can't search the web here." : "", isOpen)}
         ${sw("setNotify", notifyOn, "Notify me when a long reply finishes", "While this window is in the background")}
         ${sw("setUpdates", c.update_check !== false, "Check for updates", "Once a day. When there's a new version, the status bar offers to install it.")}
       </section>
@@ -3192,7 +3263,7 @@
     try {
       await api("/api/settings", body);
       await refresh();
-      if (panel === "settings") renderPanel();
+      if (panel === "settings" || panel === "account") renderPanel();
       toast(done || (switching ? `Now using ${S.config.model}.${hadChat ? " Started a new chat." : ""}` : "Saved."));
     } catch (err) { toast(err.message); if (panel === "settings") renderPanel(); }
   }
@@ -3231,6 +3302,9 @@
     } else if (panel === "billing") {
       $("panelTitle").textContent = "Billing";
       await billingBody(body);
+    } else if (panel === "account") {
+      $("panelTitle").textContent = "Skein account";
+      await accountBody(body);
     } else if (panel === "settings") {
       $("panelTitle").textContent = "Settings";
       body.innerHTML = settingsBody();
@@ -3273,6 +3347,7 @@
     if (t.id === "setAsk") applySetting({ approvals: t.checked ? "ask" : "auto" }, t.checked ? `${BRAND.name} will ask before acting.` : `${BRAND.name} will act without asking. You can switch back any time.`);
     else if (t.id === "setLearn") applySetting({ learning_reviews: t.checked }, t.checked ? `${BRAND.name} will learn from your chats in the background.` : "Background learning is off.");
     else if (t.id === "setThink") applySetting({ show_thinking: t.checked }, t.checked ? "Its reasoning will show above each reply." : "Reasoning hidden.");
+    else if (t.id === "acctClaude") applySetting({ claude_from_plan: t.checked }, t.checked ? "Claude now comes from your Skein plan. Started a new chat." : "Claude now uses your own Anthropic account. Started a new chat.");
     else if (t.id === "setUpdates") applySetting({ update_check: t.checked }, t.checked ? `${BRAND.name} will check for updates once a day.` : "Update checks are off.");
     else if (t.id === "setWeb") applySetting({ web_tools: t.checked }, t.checked ? "Web search on. It applies from your next new chat." : "Web search off. It applies from your next new chat.");
     else if (t.id === "setNotify") {
@@ -3437,7 +3512,17 @@
     }
     const prov = t.closest("[data-provider]");
     if (prov) {
-      if (prov.dataset.provider !== S.config.provider) applySetting({ provider: prov.dataset.provider });
+      const want = prov.dataset.provider;
+      if (want !== S.config.provider && (want !== "skein" || await skeinReady())) applySetting({ provider: want });
+      return;
+    }
+    if (t.closest("[data-open-account]")) { e.preventDefault(); openPanel("account"); return; }
+    if (t.closest("[data-acct-change]")) { acctEditing = true; renderPanel(); setTimeout(() => $("acctKey")?.focus(), 0); return; }
+    if (t.closest("[data-acct-cancel]")) { acctEditing = false; renderPanel(); return; }
+    if (t.closest("[data-acct-forget]")) {
+      if (!(await confirmModal("Forget your Skein key?", "This computer stops using your Skein plan. Your plan itself carries on, and you can add the key again later.", "Forget key", true))) return;
+      try { acctState = await api("/api/account", { forget: true }); await refresh(); renderPanel(); toast("Key forgotten."); }
+      catch (err) { toast(err.message); }
       return;
     }
     const eff = t.closest("[data-effort]");

@@ -49,7 +49,8 @@ def skein_home() -> Path:
 
 @dataclass
 class Config:
-    # "anthropic" (Claude, needs an API key) or "ollama" (free, runs on your machine)
+    # "anthropic" (Claude, needs an API key), "ollama" (free, runs on your machine)
+    # or "skein" (the Skein model on Skein Cloud, with a Skein key)
     provider: str = "anthropic"
     model: str = DEFAULT_MODEL
     # low | medium | high | xhigh | max. Opus 5.5 defaults to medium on the API;
@@ -73,6 +74,10 @@ class Config:
     # Context window to ask Ollama for. Bigger remembers more of the conversation
     # but needs more memory (RAM or graphics card).
     ollama_num_ctx: int = 16384
+    # Skein Cloud's address (empty: the built-in one) and whether Claude comes from your
+    # Skein plan instead of your own Anthropic account.
+    skein_cloud: str = ""
+    claude_from_plan: bool = False
     # Helper agents (Claude Code, Codex, Antigravity, Gemini CLI): the longest one
     # job may take, in seconds, and optional per-helper settings, e.g.
     # {"claude": {"args": ["--model", "sonnet"]}, "chatgpt": {"command": "C:/tools/codex.exe"}}
@@ -158,10 +163,20 @@ class Config:
         return cfg
 
     @property
+    def open_model(self) -> bool:
+        """An open model (local, or the Skein model on Skein Cloud): Ollama's chat format,
+        a small context window, no web tools and no Claude bill."""
+        return self.provider in ("ollama", "skein")
+
+    @property
     def active_model(self) -> str:
+        if self.provider == "skein":
+            return "skein"
         return self.ollama_model if self.provider == "ollama" else self.model
 
     def set_model(self, model: str) -> None:
+        if self.provider == "skein":
+            return  # Skein Cloud picks the model
         if self.provider == "ollama":
             self.ollama_model = model
         else:

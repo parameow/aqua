@@ -37,6 +37,7 @@
       <ul>
         <li class="nav-opt"><a href="#features">Features</a></li>
         <li class="nav-opt"><a href="#team">Team</a></li>
+        <li class="nav-opt"><a href="#pricing">Pricing</a></li>
         <li class="nav-opt"><a href="#install">Install</a></li>
         <li class="nav-opt"><a href="#faq">FAQ</a></li>
         <li>
@@ -60,7 +61,7 @@
         <a class="btn btn-primary" href="#install">Get Skein</a>
         <a class="btn btn-quiet" href="https://github.com/parameow/skein">View on GitHub</a>
       </div>
-      <p class="facts">Free <span aria-hidden="true">·</span> Windows, macOS and Linux <span aria-hidden="true">·</span> Claude or a free local model</p>
+      <p class="facts">Free to start <span aria-hidden="true">·</span> Windows, macOS and Linux <span aria-hidden="true">·</span> Claude, the Skein model or a free local model</p>
     </div>
 
     <figure class="wrap shot shot-hero">
@@ -171,7 +172,62 @@
     </div>
   </section>
 
-  <section id="install" class="section section-alt" aria-labelledby="install-title">
+  <section id="pricing" class="section section-alt" aria-labelledby="pricing-title">
+    <div class="wrap">
+      <p class="eyebrow">Pricing</p>
+      <h2 id="pricing-title">Start free. Pay only if you want more.</h2>
+      <p class="section-lede">The app is free, with everything in it. A Skein plan adds the Skein model, which runs on our computers so there's nothing to set up, and Claude on the bigger plans. Or skip plans entirely and use your own Claude account or a free model on your computer.</p>
+      <div class="plans">
+        <article class="plan" aria-labelledby="plan-free">
+          <h3 id="plan-free">Free</h3>
+          <p class="price"><span class="amount">$0</span></p>
+          <p class="plan-note">To try it, and for light use.</p>
+          <ul>
+            <li>The Skein model: 100,000 tokens a day, about 20 questions</li>
+            <li>Use your own Claude, ChatGPT or Antigravity</li>
+            <li>Every feature in the app</li>
+          </ul>
+          <span class="btn btn-quiet is-soon" data-plan="free" aria-disabled="true">Coming soon</span>
+        </article>
+        <article class="plan plan-pick" aria-labelledby="plan-plus">
+          <h3 id="plan-plus">Plus</h3>
+          <p class="price"><span class="amount">$10</span><span class="per">/month</span></p>
+          <p class="plan-note">For using Skein every day.</p>
+          <ul>
+            <li>The Skein model: 2 million tokens a day</li>
+            <li>$3 of Claude a month</li>
+            <li>Everything in Free</li>
+          </ul>
+          <span class="btn btn-quiet is-soon" data-plan="plus" aria-disabled="true">Coming soon</span>
+        </article>
+        <article class="plan" aria-labelledby="plan-pro">
+          <h3 id="plan-pro">Pro</h3>
+          <p class="price"><span class="amount">$50</span><span class="per">/month</span></p>
+          <p class="plan-note">When you want Claude's best work.</p>
+          <ul>
+            <li>The Skein model: 5 million tokens a day</li>
+            <li>$25 of Claude a month</li>
+            <li>Everything in Plus</li>
+          </ul>
+          <span class="btn btn-quiet is-soon" data-plan="pro" aria-disabled="true">Coming soon</span>
+        </article>
+        <article class="plan" aria-labelledby="plan-max">
+          <h3 id="plan-max">Max</h3>
+          <p class="price"><span class="amount">$100</span><span class="per">/month</span></p>
+          <p class="plan-note">For heavy, all-day work.</p>
+          <ul>
+            <li>The Skein model: 10 million tokens a day</li>
+            <li>$60 of Claude a month</li>
+            <li>Everything in Pro</li>
+          </ul>
+          <span class="btn btn-quiet is-soon" data-plan="max" aria-disabled="true">Coming soon</span>
+        </article>
+      </div>
+      <p class="fine-print">Tokens are the pieces of text a model reads and writes. Allowances reset each day (the Skein model) or each month (Claude), and Claude is counted at Anthropic's list prices. Prices are in US dollars; tax may be added where you live. Cancel any time.</p>
+    </div>
+  </section>
+
+  <section id="install" class="section" aria-labelledby="install-title">
     <div class="wrap">
       <p class="eyebrow">Install</p>
       <h2 id="install-title">Get Skein</h2>
@@ -209,18 +265,18 @@ pip install -e .</code></pre></div>
     </div>
   </section>
 
-  <section id="faq" class="section" aria-labelledby="faq-title">
+  <section id="faq" class="section section-alt" aria-labelledby="faq-title">
     <div class="wrap faq-wrap">
       <p class="eyebrow">Questions</p>
       <h2 id="faq-title">Good to know</h2>
       <div class="faq">
         <details>
           <summary>Is it free? What does it cost?</summary>
-          <p>Skein itself is free. With a local model through Ollama, everything runs on your computer and costs nothing. With Claude, you pay Anthropic for what you use with a pay-as-you-go API key, and the app keeps track of what you've spent. You can set a monthly limit: Skein warns you when you get close and stops before going over. Helpers such as Claude Code or Codex use your own subscriptions with those companies.</p>
+          <p>Skein itself is free, and the free plan includes a daily allowance of the Skein model. With a local model through Ollama, everything runs on your computer and costs nothing. Paid plans add more of the Skein model and some Claude each month. Or use Claude with your own pay-as-you-go API key from Anthropic, and the app keeps track of what you've spent. You can set a monthly limit: Skein warns you when you get close and stops before going over. Helpers such as Claude Code or Codex use your own subscriptions with those companies.</p>
         </details>
         <details>
           <summary>Is my data private?</summary>
-          <p>Skein runs on your own computer, and your chats, memory and skills are kept there. The app only accepts connections from your own computer. What leaves is what you send to the model: with Claude, your messages go to Anthropic; with a local model, nothing leaves your computer. If you use Telegram, Discord or a helper, what you send them goes to those services too.</p>
+          <p>Skein runs on your own computer, and your chats, memory and skills are kept there. The app only accepts connections from your own computer. What leaves is what you send to the model: with Claude, your messages go to Anthropic; with the Skein model, they go to Skein Cloud to be answered and aren't kept there (only how many tokens you used is counted); with a local model, nothing leaves your computer. If you use Telegram, Discord or a helper, what you send them goes to those services too.</p>
         </details>
         <details>
           <summary>Do I need a powerful computer?</summary>

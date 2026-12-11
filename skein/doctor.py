@@ -82,7 +82,32 @@ def _home(config: Config) -> list[Check]:
     return out
 
 
+def _skein_cloud(config: Config, claude: bool = False) -> Check:
+    from . import cloud
+
+    name = "Claude" if claude else "Skein model"
+    if not cloud.base_url(config):
+        return Check(name, FAIL, "Skein Cloud isn't open yet.", "Pick another model in Settings for now.")
+    if not cloud.key(config):
+        return Check(name, FAIL, "No Skein key yet.", "Add your key on the Skein account page (More → Skein account).")
+    try:
+        u = cloud.usage(config)
+    except cloud.CloudError as e:
+        return Check(name, FAIL, str(e))
+    if claude:
+        c = u.get("claude") or {}
+        if not c.get("allowance"):
+            return Check(name, FAIL, f"Your {u.get('plan', '')} plan doesn't include Claude.",
+                         "Use your own Claude account in Settings, or pick a plan that includes it.")
+        return Check(name, OK, f"From your {u.get('plan', '')} plan: ${c.get('spent', 0):.2f} of "
+                               f"${c['allowance']:.2f} used this month; using {config.model}.")
+    return Check(name, OK, f"{u.get('plan', '')} plan: {u.get('used', 0):,} of {u.get('allowance', 0):,} "
+                           "tokens used today.")
+
+
 def _claude(config: Config) -> Check:
+    if config.claude_from_plan:
+        return _skein_cloud(config, claude=True)
     try:
         import anthropic
 
@@ -183,7 +208,9 @@ def run(config: Config, network: bool = True) -> list[Check]:
     jobs = []
     with ThreadPoolExecutor(max_workers=6) as pool:
         if network:
-            if config.provider == "ollama":
+            if config.provider == "skein":
+                jobs.append(pool.submit(lambda: [_skein_cloud(config)]))
+            elif config.provider == "ollama":
                 jobs.append(pool.submit(_ollama, config))
             else:
                 jobs.append(pool.submit(lambda: [_claude(config)]))

@@ -137,10 +137,10 @@ class ConsoleUI:
         return answer or None
 
 
-def _make_client():
-    import anthropic
+def _make_client(config: Config):
+    from .cloud import claude_client
 
-    return anthropic.Anthropic()
+    return claude_client(config)
 
 
 def _print_credentials_help() -> None:
@@ -326,6 +326,10 @@ def main(argv: list[str] | None = None) -> int:
         from .own_model import main as model_main
 
         return model_main(argv[1:])
+    if argv[:1] == ["host"]:
+        from .host import main as host_main
+
+        return host_main(argv[1:])
     if argv[:1] == ["update"]:
         from .updates import main as update_main
 
@@ -379,9 +383,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     client = None
-    if config.provider != "ollama":
+    if not config.open_model:
         try:
-            client = _make_client()
+            client = _make_client(config)
         except Exception as e:  # noqa: BLE001 - e.g. missing credentials
             print(red(f"Couldn't create the Anthropic client: {e}"))
             _print_credentials_help()

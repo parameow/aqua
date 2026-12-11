@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from ..cloud import CONTEXT as SKEIN_CONTEXT
 from ..config import Config
 from ..session import Session, user_text
 from .store import PLATFORMS, GatewayStore
@@ -452,11 +453,11 @@ class Gateway:
         from ..agent import Agent
 
         client = None
-        if self.config.provider != "ollama":
+        if not self.config.open_model:
             if self._client is None:
-                import anthropic
+                from ..cloud import claude_client
 
-                self._client = anthropic.Anthropic()
+                self._client = claude_client(self.config)
             client = self._client
         start = Path(self.config.ui_cwd).expanduser() if self.config.ui_cwd else Path.home()
         return Agent(self.config, client, ui, cwd=start if start.is_dir() else Path.home(), session=session)
@@ -604,7 +605,7 @@ class Gateway:
             agent = runner._ensure_agent(runner.ui)
             u = agent.usage
             size = agent.context_tokens
-            limit = cfg.ollama_num_ctx if cfg.provider == "ollama" else 1_000_000
+            limit = {"ollama": cfg.ollama_num_ctx, "skein": SKEIN_CONTEXT}.get(cfg.provider, 1_000_000)
             line = (f"This chat fills about {size:,} of {limit:,} tokens of the model's memory "
                     f"({min(100, round(100 * size / limit)) if limit else 0}%)." if size
                     else "No replies yet since I last started, so I can't measure this chat yet.")
@@ -615,12 +616,15 @@ class Gateway:
             runner.say("Done: scheduled tasks that report to " + runner.platform.capitalize() + " will come to this chat.")
             self.emit("gateway")
         elif cmd == "status":
-            where = "on this computer, via Ollama" if cfg.provider == "ollama" else "Claude, via the Anthropic API"
+            where = {"ollama": "on this computer, via Ollama", "skein": "the Skein model, on Skein Cloud"}.get(
+                cfg.provider, "Claude, from your Skein plan" if cfg.claude_from_plan else "Claude, via the Anthropic API")
             asks = "asks before acting" if cfg.approvals != "auto" else "acts without asking"
             runner.say(f"Model: {cfg.active_model} ({where})\nPersonality: {cfg.personality}\n"
                        f"It {asks}.\n{'Working on something now.' if runner.busy else 'Idle.'}")
         elif cmd == "model":
-            if not rest:
+            if cfg.provider == "skein":
+                runner.say("Using the Skein model on Skein Cloud. Change models in the app's Settings.")
+            elif not rest:
                 runner.say(f"Using {cfg.active_model}. Change it with /model name, e.g. /model "
                            + ("qwen3:14b" if cfg.provider == "ollama" else "claude-sonnet-5-5"))
             elif runner.busy:
