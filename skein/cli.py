@@ -7,11 +7,11 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__
 from .config import Config
 from .display import summarize_args
 from .errors import friendly_error
 from .session import Session
+from .updates import current_version
 
 try:  # line editing and history where available
     import readline
@@ -249,7 +249,7 @@ def interactive(agent, config: Config, client, ui) -> None:
             readline.read_history_file(hist)
         except OSError:
             pass
-    print(cyan(f"Skein {__version__}") + dim(f"  ·  {config.active_model}  ·  {agent.cwd}  ·  /help for commands"))
+    print(cyan(f"Skein {current_version()}") + dim(f"  ·  {config.active_model}  ·  {agent.cwd}  ·  /help for commands"))
     try:
         while True:
             try:
@@ -326,12 +326,17 @@ def main(argv: list[str] | None = None) -> int:
         from .own_model import main as model_main
 
         return model_main(argv[1:])
+    if argv[:1] == ["update"]:
+        from .updates import main as update_main
+
+        return update_main(argv[1:])
     if argv == ["team"] or (len(argv) == 3 and argv[:2] == ["team", "test"]):
         return team_main(argv[1:])
     parser = argparse.ArgumentParser(prog="skein", description="A personal AI agent for your terminal.")
     parser.add_argument("prompt", nargs="*", help="Run this one request and exit. `skein ui` opens the app window; "
                         "`skein gateway` runs Telegram, Discord and scheduled tasks without it; "
-                        "`skein doctor` checks your setup; `skein model` makes and trains your own model.")
+                        "`skein doctor` checks your setup; `skein model` makes and trains your own model; "
+                        "`skein update` updates Skein.")
     parser.add_argument("-c", "--continue", dest="cont", action="store_true", help="Resume the latest session.")
     parser.add_argument("-r", "--resume", metavar="ID", help="Resume a session by id.")
     parser.add_argument("--ollama", action="store_true", help="Use a free local model through Ollama.")
@@ -339,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-m", "--model", help="Model to use, e.g. claude-opus-5-5, or qwen3:8b with Ollama.")
     parser.add_argument("--yolo", action="store_true", help="Don't ask before commands and file writes.")
     parser.add_argument("--no-web", action="store_true", help="Turn off web search and fetch.")
-    parser.add_argument("--version", action="version", version=f"Skein {__version__}")
+    parser.add_argument("--version", action="version", version=f"Skein {current_version()}")
     args = parser.parse_args(argv)
 
     config = Config.load()

@@ -115,7 +115,7 @@ def test_app_window_assets(web):
     csp = headers["Content-Security-Policy"]
     assert "default-src 'self'" in csp and "script-src" not in csp
     scripts = re.findall(r'<script[^>]*src="([^"]+)"', html)
-    assert scripts == ["theme.js", "brand.js", "markdown.js", "qr.js", "app.js"]
+    assert scripts == ["theme.js", "brand.js", "markdown.js", "qr.js", "app.js", "update.js"]
     assert "<script>" not in html  # no inline scripts: the CSP would block them
     for name in scripts + ["app.css", "brand.css", "logo.svg"]:
         status, h, data = client.call("GET", "/" + name, token=None)

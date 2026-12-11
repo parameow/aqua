@@ -99,6 +99,8 @@ class Config:
     # The most Claude may cost in a calendar month, in US dollars (0: no limit). Skein warns at
     # 80% and stops before a request that would go over. See the Billing page.
     monthly_limit: float = 0
+    # Look for a newer Skein when the app window starts and once a day (see updates.py).
+    update_check: bool = True
 
     @property
     def home(self) -> Path:

@@ -36,6 +36,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .. import __version__, team
 from .. import billing, doctor, documents, own_model, starter_skills, training
+from .. import updates as skein_updates  # "updates" is a common parameter name here
 from ..background import RESERVED_COMMANDS, Background
 from ..config import SOUL_LIMIT, Config
 from ..gateway.store import PLATFORMS
@@ -634,6 +635,8 @@ class App:
             allowed["monthly_limit"] = round(float(limit), 2)
         if isinstance(updates.get("learning_reviews"), bool):
             allowed["learning_reviews"] = updates["learning_reviews"]
+        if isinstance(updates.get("update_check"), bool):
+            allowed["update_check"] = updates["update_check"]
         if "personality" in updates:
             if updates["personality"] not in PERSONALITIES:
                 raise ValueError(f"personality must be one of {', '.join(PERSONALITIES)}")
@@ -924,7 +927,7 @@ class App:
         limit = cfg.ollama_num_ctx if cfg.provider == "ollama" else next(
             (m["context"] for m in CLAUDE_MODELS if m["name"] == cfg.model), None)
         return {
-            "version": __version__,
+            "version": skein_updates.current_version(),
             "config": {
                 "provider": cfg.provider,
                 "model": cfg.active_model,
@@ -934,6 +937,7 @@ class App:
                 "show_thinking": cfg.show_thinking,
                 "learning_reviews": cfg.learning_reviews,
                 "monthly_limit": billing.limit_of(cfg),
+                "update_check": cfg.update_check,
                 "effort": cfg.effort,
                 "web_tools": cfg.web_tools,
                 "ollama_host": cfg.ollama_host,
@@ -1228,6 +1232,8 @@ def make_handler(app: App, token: str, port: int, for_phones: bool = False):
                     return self._json({"checks": doctor.as_dicts(doctor.run(app.config))})
                 if url.path == "/api/model":
                     return self._json(app.model_state())
+                if url.path == "/api/update":
+                    return self._json(update_state(app))
                 if url.path == "/api/skill":
                     name = (query.get("name") or [""])[0]
                     try:
@@ -1289,6 +1295,15 @@ def make_handler(app: App, token: str, port: int, for_phones: bool = False):
             return self._json({"ok": True, "token": key})
 
         def _post(self, path: str, body: dict) -> None:
+            if path == "/api/update/install":
+                if for_phones:
+                    return self._error(403, "Updates are installed from the computer")
+                return self._json(install_update(app))
+            if path == "/api/quit":
+                if for_phones:
+                    return self._error(403, "Skein is closed from the computer")
+                busy = quit_app(app, bool(body.get("force")))
+                return self._json({"error": busy, "busy": True}, 409) if busy else self._json({"ok": True})
             if path.startswith("/api/gateway/"):
                 return self._json(app.gateway_action(path.rsplit("/", 1)[1], body))
             if path.startswith("/api/schedule/"):
@@ -1551,6 +1566,44 @@ class PhoneAccess:
             server.server_close()
 
 
+def update_state(app: App) -> dict:
+    updater = getattr(app, "updater", None)
+    if updater is None:  # started without main(), e.g. in tests
+        return skein_updates.Updater(app.config).state()
+    return updater.state()
+
+
+def install_update(app: App) -> dict:
+    """The "restart to install" button: the updater downloads and checks the installer, runs it
+    and then closes this server. The installer opens Skein again (see updates.py)."""
+    updater = getattr(app, "updater", None)
+    if updater is None:
+        raise ValueError("Updates aren't available here.")
+    if app.running:
+        raise Busy()
+    if getattr(app, "_model_job", ""):
+        raise ValueError("Skein is making or training your model. Install the update when that's done.")
+    try:
+        return updater.install()
+    except skein_updates.UpdateError as e:
+        raise ValueError(str(e)) from None
+
+
+def quit_app(app: App, force: bool = False) -> str:
+    """Skein.exe asks this when its window is closed. Returns why not ("" means closing), unless
+    forced: then a reply in progress is stopped and a model job is left behind."""
+    quit = getattr(app, "quit", None)
+    if quit is None:
+        raise ValueError("Skein can't be closed from here.")
+    if not force:
+        if app.running:
+            return "Skein is still working on a reply."
+        if getattr(app, "_model_job", ""):
+            return "Skein is still making or training your model. Quitting stops it."
+    threading.Timer(0.2, quit).start()  # after this reply has gone out
+    return ""
+
+
 def _token(config: Config) -> str:
     path = config.home / "ui-token"
     if path.exists():
@@ -1625,6 +1678,9 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         return _fail(f"Port {args.port} is in use by another program. Try `skein ui --port {args.port + 1}`.")
     server.daemon_threads = True
+    app.quit = server.shutdown  # Skein.exe's window closing (quit_app)
+    app.updater = skein_updates.Updater(config, quit=server.shutdown)
+    app.updater.start()
     app.phone = PhoneAccess(app, args.port + 1)
     if config.phone_access and app.phone.start():
         for ip in phone.addresses():
