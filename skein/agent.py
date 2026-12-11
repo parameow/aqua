@@ -17,7 +17,7 @@ from . import billing, context_files, review, team
 from .prompt import build_system_prompt
 from .session import NOTE_PREFIX, Session, dump_block
 from .skills import SkillStore
-from .tools import ToolContext, build_registry, server_tools
+from .tools import ToolContext, build_registry, safe_folders, server_tools
 from .tools.danger import is_danger
 
 MAX_TOOL_ROUNDS = 90
@@ -82,7 +82,7 @@ class Agent:
                 surface=getattr(ui, "surface", "terminal"),
                 personality=config.personality, soul=config.soul(),
                 recall=config.tool_enabled("recall"), schedule=config.tool_enabled("schedule"),
-                project=project.text,
+                project=project.text, safe_folders=safe_folders.chosen(config),
             )
         self.checkpoints = Checkpoints(config.home, self.session.id)
         # The tool call running now (its file changes are saved under this id).

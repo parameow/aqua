@@ -160,6 +160,11 @@ glass over soft grey silk, in light or dark; switch the theme and the look in **
 - **Approvals.** Before Skein runs a command or changes a file it asks: **Allow** (`Y`), **Always
   allow** (`A`) or **Don't allow** (`N`). The shield in the status bar shows whether it asks
   first; click it to switch.
+- **Safe folders.** In Settings, list the folders Skein may use and it won't open, change or search
+  files anywhere else (its own `~/.skein` folder is always allowed). Commands and helpers can't be
+  locked in like that, so one that works outside your safe folders, or names a path outside them,
+  always asks first, even with approvals off. It's a guard rail, not a sandbox. No folders listed
+  means no limit.
 - **In the status bar:** click the **model** to switch (your Ollama models are listed with their
   size), the **folder** to change where Skein works, and the context meter (how full the model's
   memory of this chat is, plus an estimated cost for Claude) for a breakdown.
@@ -580,6 +585,7 @@ Optional settings go in `~/.skein/config.json` (move the whole folder with `SKEI
   "monthly_limit": 20,
   "disabled_tools": ["team"],
   "quick_commands": {"standup": "Summarise what I worked on yesterday from my git commits"},
+  "safe_folders": ["C:/Users/sam/Projects"],
   "learning_reviews": true,
   "review_every": 10,
   "update_check": true,
