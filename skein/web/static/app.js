@@ -825,7 +825,6 @@
 
   function renderChrome() {
     const c = S.config;
-    $("wordmark").textContent = BRAND.name;
     const local = c.provider === "ollama";
     $("modelKind").textContent = local ? "on this PC" : "Claude";
     $("modelPillName").textContent = c.model;
@@ -1889,6 +1888,7 @@
     try {
       await api("/api/new", {});
       lastError = null;
+      if (panel) closePanel();  // like a browser's +: you land in the new chat
       closeSide();
       await refresh();
       input.focus();
@@ -2110,7 +2110,6 @@
     markRail();
   }
   $("menuBtn").addEventListener("click", toggleSidebar);
-  $("collapseBtn").addEventListener("click", toggleSidebar);
   $("expandBtn").addEventListener("click", toggleSidebar);
   $("newChat").addEventListener("click", newChat);
   // More: the views you open now and then, kept off the rail so it stays short.
@@ -3481,7 +3480,7 @@
   syncLogo();
   showTheme();
   thread.classList.toggle("wrap-code", store.get("skein-wrap", false));
-  $("newChatKbd").textContent = IS_MAC ? "⌥ N" : "Alt N";
+  $("newChat").title = `New chat (${IS_MAC ? "⌥N" : "Alt+N"})`;
   input.placeholder = BRAND.placeholder || `Message ${BRAND.name}`;
   document.title = BRAND.name;
   if (!TOKEN && IS_PHONE_LINK) {
