@@ -114,6 +114,27 @@ def test_a_second_run_carries_on_instead_of_asking_again(config, fake_ollama):
     assert (r.kept, r.total, r.left) == (2, 3, 0)
 
 
+def test_a_busy_ollama_skips_a_question_and_gives_up_after_a_few(config, fake_ollama, monkeypatch):
+    for i, q in enumerate(("Question one about tea", "Question two about tea", "Question three about tea",
+                           "Question four about tea", "Question five about tea")):
+        _chat(config, q, sid=f"20260101-00000{i}-abcdef")
+    real = teach._chat
+    calls = {"n": 0}
+
+    def flaky(config, model, messages, **extra):
+        calls["n"] += 1
+        if calls["n"] == 1 or calls["n"] >= 4:
+            raise teach.OllamaError("Can't reach Ollama: timed out")
+        return real(config, model, messages, **extra)
+
+    monkeypatch.setattr(teach, "_chat", flaky)
+    with pytest.raises(teach.TeachError, match="3 times in a row"):
+        teach.teach(config, sources="chats", say=lambda _s: None)
+    # The one that got through is kept; the failed questions weren't marked as tried.
+    assert [ex["prompt"][1]["content"] for ex in teach.load_lessons(config)] == ["Question two about tea"]
+    assert teach._tried(config) == {"chat:20260101-000001-abcdef"}
+
+
 def test_the_teacher_must_be_installed(config, fake_ollama):
     with pytest.raises(teach.TeachError, match="isn't in Ollama"):
         teach.teach(config, teacher="gpt-oss:120b", sources="chats", say=lambda _s: None)

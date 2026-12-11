@@ -48,6 +48,7 @@ MAX_CHARS = 27_000
 # of holding up the run for minutes.
 ANSWER_TOKENS = 3500
 JUDGE_TOKENS = 1500
+MAX_FAILURES = 3
 # Chats that start on their own (scheduled tasks) weren't typed by the user.
 TYPED_SOURCES = ("", "telegram", "discord")
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
@@ -197,7 +198,7 @@ def open_questions(config: Config, say: Say = print, url: str = OASST_URL) -> li
 # -- talking to Ollama ----------------------------------------------------------------------------
 
 
-def _post(config: Config, path: str, body: dict, timeout: float = 900) -> dict:
+def _post(config: Config, path: str, body: dict, timeout: float = 600) -> dict:
     req = urllib.request.Request(normalize_host(config.ollama_host) + path, data=json.dumps(body).encode("utf-8"),
                                  headers={"Content-Type": "application/json"}, method="POST")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -330,13 +331,24 @@ def teach(config: Config, teacher: str = "", judge_model: str = "", count: int =
     family = _family(config, judge_model)
     say(f"{teacher} answers, {judge_model} scores; answers scoring {min_score}+ become lessons. "
         "Stop with Ctrl+C at any time.")
+    failures = 0
     try:
         for qid, question in queue:
             if result.kept >= count:
                 break
             result.tried += 1
             result.left -= 1
-            got = answer(config, teacher, system, tools, question)
+            try:
+                got = answer(config, teacher, system, tools, question)
+            except OllamaError as e:
+                # Busy or briefly gone: leave this question for the next run, give up after a few in a row.
+                failures += 1
+                say(f"! {e}")
+                if failures >= MAX_FAILURES:
+                    raise TeachError(f"Stopped: Ollama failed {failures} times in a row ({e}). Everything so far "
+                                     "is saved; run it again to carry on.") from None
+                continue
+            failures = 0
             if got is None:
                 _append(tried_file(config), {"id": qid, "kept": False, "why": "wanted a tool"})
                 continue
@@ -347,7 +359,11 @@ def teach(config: Config, teacher: str = "", judge_model: str = "", count: int =
             if len(system) + len(json.dumps(tools)) + len(question) + len(reply) + len(thinking) > MAX_CHARS:
                 _append(tried_file(config), {"id": qid, "kept": False, "why": "too long to train on"})
                 continue
-            score, reason = judge(config, judge_model, question, reply, family)
+            try:
+                score, reason = judge(config, judge_model, question, reply, family)
+            except OllamaError as e:
+                say(f"! {e}")
+                continue
             keep = score >= min_score
             if keep:
                 completion = {"role": "assistant", "content": reply}
