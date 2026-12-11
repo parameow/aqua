@@ -22,7 +22,7 @@
   --accent: #e8735c;
   --accent-ink: #2a0d06;
 
-  --radius: 6px;                 /* cards; controls are 4px, floating panels 8px */
+  --radius: 3px;                 /* cards; controls are 2px, floating panels 4px */
 
   /* The look Skein starts in: silk (frosted, with the steel accent) or plain. A custom
      brand.css without this line starts plain, so its own colours show. */
