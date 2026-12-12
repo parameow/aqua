@@ -5,6 +5,7 @@
     skein model export          write the training examples to ~/.skein/training/examples.jsonl
     skein model train           train Qwen on them and install the result in Ollama as "loom"
     skein model use [NAME]      make Skein use that model (default: loom)
+    skein model auto [on|off]   train again by itself at night when there are new lessons
 
 Training runs on your own computer. It sets up its own Python environment in
 ~/.skein/training/env (PyTorch, Hugging Face transformers and peft, about 5 GB to download the
@@ -551,6 +552,8 @@ def main(argv: list[str]) -> int:
                    help="A quick run on the smallest model, to check every step works here. Installs nothing.")
     c = sub.add_parser("check", help="Check this computer is ready to train, before anything is downloaded.")
     c.add_argument("--base", default="", choices=["", *BASES], help="Qwen model you plan to train.")
+    a = sub.add_parser("auto", help="Train again by itself at night, while the app is open, when there are new lessons.")
+    a.add_argument("switch", nargs="?", choices=["on", "off"])
     u = sub.add_parser("use", help="Make Skein use a model from Ollama.")
     u.add_argument("name", nargs="?", default=MODEL_NAME)
     args = p.parse_args(argv)
@@ -577,6 +580,18 @@ def main(argv: list[str]) -> int:
             failed = [ch for ch in checks if ch.status == "fail"]
             print("\n" + ("Fix the ✗ lines first." if failed else "Ready. Try `skein model train --test` for a quick test run."))
             return 1 if failed else 0
+        elif args.cmd == "auto":
+            from . import auto_train
+
+            if args.switch:
+                config.save_overrides({"auto_train": args.switch == "on"})
+            s = status(config)
+            print("Automatic training is " + ("on. " if config.auto_train else "off. ")
+                  + (auto_train.wait_reason(config, s["examples"]["examples"], s["hardware_kind"], s["runs"])
+                     if config.auto_train else "Turn it on with `skein model auto on`."))
+            last = auto_train.load(config)
+            if last.get("tried"):
+                print(f"Last automatic run ({last['tried']}): {last.get('result', '')}")
         elif args.cmd == "use":
             use(config, args.name)
             print(f"Skein now uses {args.name} through Ollama.")
