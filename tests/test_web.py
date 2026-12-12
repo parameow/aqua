@@ -1176,7 +1176,7 @@ def test_rating_replies_makes_training_examples(config, workdir):
         claude.save()
         assert client.json("POST", "/api/rate", {"session": claude.id, "index": 1, "value": 1})[0] == 200
         path, got = training.export(config)
-        assert got.summary() == {"examples": 1, "liked": 2, "from_claude": 1, "disliked": 0, "chats": 1}
+        assert got.summary() == {"examples": 1, "liked": 2, "from_claude": 1, "disliked": 0, "chats": 1, "taught": 0}
         (ex,) = [json.loads(line) for line in path.read_text().splitlines()]
         assert ex["prompt"][0]["role"] == "system" and ex["prompt"][-1] == {"role": "user", "content": "make notes.txt"}
         roles = [m["role"] for m in ex["completion"]]
