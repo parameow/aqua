@@ -1071,3 +1071,10 @@ button.group-label.project.shut .chev { transform: none; }
 .sb-item.update-pill:disabled { cursor: default; }
 .sb-item.update-pill:not(:disabled):hover { color: var(--ink); }
 .update-card { position: fixed; z-index: 40; right: 12px; bottom: calc(var(--status-h) + env(safe-area-inset-bottom) + 10px); width: min(380px, calc(100vw - 24px)); display: grid; gap: 10px; padding: 14px 16px; background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-2); font-size: 13px; }
+
+/* Your own model: train by itself */
+.auto-train { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
+.auto-train .row-switch small { max-width: 56ch; }
+.auto-status { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
+.auto-status svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+.auto-status.bad { color: var(--danger, #b42318); }

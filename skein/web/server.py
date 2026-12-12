@@ -35,7 +35,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .. import __version__, team
-from .. import billing, cloud, doctor, documents, own_model, starter_skills, training
+from .. import auto_train, billing, cloud, doctor, documents, own_model, starter_skills, training
 from .. import updates as skein_updates  # "updates" is a common parameter name here
 from ..background import RESERVED_COMMANDS, Background
 from ..config import SOUL_LIMIT, Config
@@ -308,6 +308,8 @@ class App:
         self._model_job = ""
         self._model_log: list[str] = []
         self._model_progress: dict = {}
+        self._hardware_kind = ""  # found the first time the app checks whether to train by itself
+        self._auto_stop = threading.Event()
         # Things to tell the model with the next message (e.g. "the user undid a change").
         self.pending_notes: list[str] = []
         self.agent = self._make_agent()
@@ -635,6 +637,8 @@ class App:
             allowed["learning_reviews"] = updates["learning_reviews"]
         if isinstance(updates.get("update_check"), bool):
             allowed["update_check"] = updates["update_check"]
+        if isinstance(updates.get("auto_train"), bool):
+            allowed["auto_train"] = updates["auto_train"]
         if "personality" in updates:
             if updates["personality"] not in PERSONALITIES:
                 raise ValueError(f"personality must be one of {', '.join(PERSONALITIES)}")
@@ -785,10 +789,39 @@ class App:
     # -- your own model ---------------------------------------------------------------
 
     def model_state(self) -> dict:
-        return {**own_model.status(self.config), "busy": self._model_job,
-                "log": self._model_log[-12:], "progress": self._model_progress}
+        state = {**own_model.status(self.config), "busy": self._model_job,
+                 "log": self._model_log[-12:], "progress": self._model_progress}
+        last = auto_train.load(self.config)
+        state["auto"] = {
+            "on": self.config.auto_train,
+            "waiting": auto_train.wait_reason(self.config, state["examples"]["examples"], state["hardware_kind"],
+                                              state["runs"], self._model_job),
+            "last": {k: last[k] for k in ("tried", "ok", "result") if k in last},
+        }
+        return state
 
-    def model_action(self, action: str, body: dict) -> dict:
+    def auto_train_tick(self, now=None) -> bool:
+        """Start training by itself if it's time (see auto_train.py). True if it started."""
+        if not self.config.auto_train or self._model_job or not self.background.active:
+            return False  # off, busy, or another copy of Skein is the one that trains
+        if not self._hardware_kind:
+            self._hardware_kind = own_model.detect_hardware().kind
+        lessons = len(training.collect(self.config).examples)
+        if auto_train.wait_reason(self.config, lessons, self._hardware_kind, own_model.runs(self.config),
+                                  self._model_job, now):
+            return False
+        self.model_action("train", {}, auto=lessons)
+        return True
+
+    def _auto_train_loop(self) -> None:
+        while not self._auto_stop.wait(auto_train.CHECK_EVERY):
+            try:
+                self.auto_train_tick()
+            except Exception:  # noqa: BLE001 - never let a check stop the app; try again later
+                pass
+
+    def model_action(self, action: str, body: dict, auto: int = 0) -> dict:
+        """auto: training by itself, on this many lessons (see auto_train.py)."""
         if action == "use":
             name = str(body.get("name") or own_model.MODEL_NAME).strip()
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}", name):
@@ -836,6 +869,11 @@ class App:
                 message = f"{type(e).__name__}: {e}"
             finally:
                 self._model_job = ""
+                if auto:
+                    message = ("Trained your model by itself on your newest lessons. " + message) if ok else \
+                        ("Couldn't train your model by itself tonight; it'll try again tomorrow. " + message)
+                    record = {"tried": datetime.datetime.now().isoformat(timespec="seconds"), "ok": ok, "result": message[:500]}
+                    auto_train.save(self.config, **record, **({"examples": auto} if ok else {}))
                 say(message)
                 self.bus.emit("model_done", ok=ok, message=message)
 
@@ -970,6 +1008,7 @@ class App:
                 "learning_reviews": cfg.learning_reviews,
                 "monthly_limit": billing.limit_of(cfg),
                 "update_check": cfg.update_check,
+                "auto_train": cfg.auto_train,
                 "effort": cfg.effort,
                 "web_tools": cfg.web_tools,
                 "ollama_host": cfg.ollama_host,
@@ -1764,6 +1803,7 @@ def main(argv: list[str] | None = None) -> int:
     print("Keep this window open while you use Skein. Close it (or press Ctrl+C) to stop.")
     if not app.background.start():
         print("Telegram, Discord and scheduled tasks are being run by another copy of Skein (skein gateway).")
+    threading.Thread(target=app._auto_train_loop, name="skein-auto-train", daemon=True).start()
     if not args.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
@@ -1771,6 +1811,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        app._auto_stop.set()
         app.stop()
         app.background.stop()
         if app.phone:

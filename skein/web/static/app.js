@@ -2797,6 +2797,17 @@
     box.hidden = !(modelState.log || []).length;
     box.scrollTop = box.scrollHeight;
   }
+  // Train by itself: a switch, what it's waiting for, and how the last automatic run went.
+  function autoTrainRow(m, name) {
+    const a = m.auto || {}, last = a.last || {};
+    const cpu = m.hardware_kind === "cpu";
+    const when = last.tried ? new Date(last.tried).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
+    return `<div class="auto-train">
+      <div class="row-switch${cpu ? " off" : ""}"><span>Train automatically<small>At night, when you've given 👍 to 20 new answers, ${esc(BRAND.name)} trains “${esc(name)}” again by itself. Leave this app open. If a run fails, your model stays as it was.</small></span><label class="switch"><input type="checkbox" id="modelAuto"${a.on ? " checked" : ""}${cpu && !a.on ? " disabled" : ""}><span class="track"></span><span class="sr">Train automatically</span></label></div>
+      ${a.on ? `<p class="fine auto-status">${icon("clock")}${esc(a.waiting || "Training now.")}</p>` : ""}
+      ${when ? `<p class="fine auto-status ${last.ok ? "ok" : "bad"}">${icon(last.ok ? "check" : "alert")}Last automatic run, ${esc(when)}: ${esc(last.result || "")}</p>` : ""}
+    </div>`;
+  }
   async function modelBody(body) {
     if (!modelState) body.innerHTML = '<p class="empty">Checking your computer…</p>';
     try { modelState = await api("/api/model"); } catch (e) { body.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
@@ -2820,7 +2831,8 @@
         <pre class="model-log mono" id="modelLog" hidden></pre>
         ${readyList(m.checks)}
         <div class="actions"><button class="btn small${ready ? " primary" : ""}" type="button" data-model-train${busy ? " disabled" : ""}>${busy === "train" ? '<span class="spinner" aria-hidden="true"></span>Training…' : `${icon("bolt")}Train`}</button><button class="btn small ghost" type="button" data-model-test${busy ? " disabled" : ""} title="Trains the smallest Qwen for 2 steps to show every step works here. Installs nothing.">${busy === "test" ? '<span class="spinner" aria-hidden="true"></span>Testing…' : "Test run"}</button>${busy === "make" ? '<span class="fine">Making “${esc(name)}”…</span>' : ""}</div>
-        <p class="fine">${ready ? "Takes from about 20 minutes to a few hours. You can keep chatting meanwhile." : `Needs ${need - ex.examples} more ${need - ex.examples === 1 ? "lesson" : "lessons"} first.`} When it finishes, your trained model replaces “${esc(name)}” in Ollama.</p></section>
+        <p class="fine">${ready ? "Takes from about 20 minutes to a few hours. You can keep chatting meanwhile." : `Needs ${need - ex.examples} more ${need - ex.examples === 1 ? "lesson" : "lessons"} first.`} When it finishes, your trained model replaces “${esc(name)}” in Ollama.</p>
+        ${autoTrainRow(m, name)}</section>
       <p class="fine">Qwen is made by Alibaba and shared under the Apache 2.0 licence, so the trained model is yours to keep and use. On another computer, run <code>skein model train</code>.</p>`;
     paintModelLog();
   }
@@ -3263,7 +3275,7 @@
     try {
       await api("/api/settings", body);
       await refresh();
-      if (panel === "settings" || panel === "account") renderPanel();
+      if (panel === "settings" || panel === "account" || panel === "model") renderPanel();
       toast(done || (switching ? `Now using ${S.config.model}.${hadChat ? " Started a new chat." : ""}` : "Saved."));
     } catch (err) { toast(err.message); if (panel === "settings") renderPanel(); }
   }
@@ -3327,6 +3339,8 @@
       catch (err) { toast(err.message, 6000); t.checked = !t.checked; }
       return;
     }
+    if (t.id === "acctClaude") { applySetting({ claude_from_plan: t.checked }, t.checked ? "Claude now comes from your Skein plan. Started a new chat." : "Claude now uses your own Anthropic account. Started a new chat."); return; }
+    if (t.id === "modelAuto") { applySetting({ auto_train: t.checked }, t.checked ? "Your model will train by itself at night when there are new lessons." : "Automatic training is off."); return; }
     if (panel !== "settings") return;
     if (t.id === "personalityField") { applySetting({ personality: t.value }, `Personality: ${PERSONALITY[t.value] ? PERSONALITY[t.value][0] : t.value}. It applies from your next new chat.`); return; }
     if (t.id && t.id.startsWith("tool-")) {
@@ -3347,7 +3361,6 @@
     if (t.id === "setAsk") applySetting({ approvals: t.checked ? "ask" : "auto" }, t.checked ? `${BRAND.name} will ask before acting.` : `${BRAND.name} will act without asking. You can switch back any time.`);
     else if (t.id === "setLearn") applySetting({ learning_reviews: t.checked }, t.checked ? `${BRAND.name} will learn from your chats in the background.` : "Background learning is off.");
     else if (t.id === "setThink") applySetting({ show_thinking: t.checked }, t.checked ? "Its reasoning will show above each reply." : "Reasoning hidden.");
-    else if (t.id === "acctClaude") applySetting({ claude_from_plan: t.checked }, t.checked ? "Claude now comes from your Skein plan. Started a new chat." : "Claude now uses your own Anthropic account. Started a new chat.");
     else if (t.id === "setUpdates") applySetting({ update_check: t.checked }, t.checked ? `${BRAND.name} will check for updates once a day.` : "Update checks are off.");
     else if (t.id === "setWeb") applySetting({ web_tools: t.checked }, t.checked ? "Web search on. It applies from your next new chat." : "Web search off. It applies from your next new chat.");
     else if (t.id === "setNotify") {

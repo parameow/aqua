@@ -78,6 +78,9 @@ class Config:
     # Skein plan instead of your own Anthropic account.
     skein_cloud: str = ""
     claude_from_plan: bool = False
+    # Train your own model again by itself, at night, once you've liked enough new answers
+    # (see auto_train.py).
+    auto_train: bool = False
     # Helper agents (Claude Code, Codex, Antigravity, Gemini CLI): the longest one
     # job may take, in seconds, and optional per-helper settings, e.g.
     # {"claude": {"args": ["--model", "sonnet"]}, "chatgpt": {"command": "C:/tools/codex.exe"}}

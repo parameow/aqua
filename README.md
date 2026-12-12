@@ -614,6 +614,14 @@ trains Qwen3 8B, which takes from about 20 minutes to a few hours depending on h
 lessons you have. A Mac can train the smaller Qwen models, slowly. Without a graphics card it's
 too slow to be useful. Everything stays on your computer.
 
+**Train automatically.** Turn on **Train automatically** under **Train it** (or run
+`skein model auto on`) and Skein keeps Loom up to date by itself. Whenever you've given 👍 to 20 new
+answers since it last trained, it trains again that night, between 1 and 6 am, while the app is
+open. It tries at most once a night, so it never ties up your graphics card in the day. If a run
+fails, the model you had stays as it was, and it tries again the next night. The page shows what
+it's waiting for and how the last run went. It doesn't train non-stop on purpose: it only learns from
+new lessons, and going over the same ones again and again makes a model worse, not better.
+
 Qwen is shared under the Apache 2.0 licence, so the trained model is yours to keep and use.
 `skein model export` writes the lessons to `~/.skein/training/examples.jsonl` if you'd rather train
 with your own tools.
@@ -657,6 +665,7 @@ takes the groups `plan`, `shell`, `files`, `web`, `memory`, `skills`, `team`, `s
 `review_every` is how many messages (or tool calls) pass between background learning reviews.
 `voice_model` picks the faster-whisper model (`tiny`, `base`, `small`, `medium`, `large-v3`).
 `monthly_limit` is the most Claude may cost in a month, in US dollars (0 means no limit).
+`"auto_train": true` trains your own model again by itself at night (see [Your own model](#your-own-model)).
 `"provider": "skein"` uses the Skein model on Skein Cloud, and `claude_from_plan` makes Claude come
 from your Skein plan instead of your own Anthropic account.
 `phone_access` turns on the phone app (Connections does this for you); phones use the app's port + 1

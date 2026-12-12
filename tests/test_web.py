@@ -1389,3 +1389,40 @@ def test_skein_account_and_the_hosted_model(config, workdir, tmp_path, monkeypat
         finally:
             cloud.shutdown()
             cloud.server_close()
+
+
+def test_model_trains_by_itself_at_night(web, monkeypatch):
+    """With the switch on, the app starts training by itself, and keeps what happened for the page."""
+    import datetime as dt
+
+    from skein import auto_train, own_model, training
+
+    client, app, _ = web
+    lessons = training.Collected(examples=[{}] * 24)
+    monkeypatch.setattr(training, "collect", lambda _config: lessons)
+    monkeypatch.setattr(own_model, "detect_hardware", lambda: own_model.Hardware("nvidia", "RTX 4080", 16))
+    trained = []
+    monkeypatch.setattr(own_model, "train", lambda config, opts, say, progress: trained.append(opts) or "loom")
+    night = dt.datetime.now().replace(hour=2, minute=0)
+    app.background.active = True
+
+    assert not app.auto_train_tick(night)  # off until switched on
+    assert client.json("POST", "/api/settings", {"auto_train": True})[0] == 200
+    assert app.config.auto_train
+    assert not app.auto_train_tick(night.replace(hour=13))  # daytime: waits for the night
+    assert app.auto_train_tick(night)
+    for _ in range(50):
+        if not app._model_job:
+            break
+        time.sleep(0.05)
+    assert len(trained) == 1 and not trained[0].test
+    state = client.json("GET", "/api/model")[1]
+    assert state["auto"]["on"] and state["auto"]["last"]["ok"]
+    assert "by itself" in state["auto"]["last"]["result"]
+    assert "Up to date" in state["auto"]["waiting"]  # trained on all 24: needs 20 new ones now
+    assert auto_train.load(app.config)["examples"] == 24
+    assert not app.auto_train_tick(night)
+    # Another copy of Skein runs the background work: that one trains, not this one.
+    app.background.active = False
+    lessons.examples = [{}] * 60
+    assert not app.auto_train_tick(night + dt.timedelta(days=1))
